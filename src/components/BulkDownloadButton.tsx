@@ -37,11 +37,15 @@ export default function BulkDownloadButton({ result, showToast, onUpgradeRequire
         const zip = new JSZip()
         const allMeals: { meal: Meal, dayName: string, mealType: string }[] = []
 
-        result.days.forEach((day, dayIdx) => {
+        result.days.forEach((day) => {
             const dayName = day.day
-            allMeals.push({ meal: day.Breakfast, dayName, mealType: 'Breakfast' })
-            allMeals.push({ meal: day.Lunch, dayName, mealType: 'Lunch' })
-            allMeals.push({ meal: day.Dinner, dayName, mealType: 'Dinner' })
+            for (const [mealType, meal] of [
+                ['Breakfast', day.Breakfast],
+                ['Lunch', day.Lunch],
+                ['Dinner', day.Dinner],
+            ] as const) {
+                if (meal) allMeals.push({ meal, dayName, mealType })
+            }
         })
 
         const total = allMeals.length

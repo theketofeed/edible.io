@@ -4,6 +4,7 @@ export type MealType = 'Breakfast' | 'Lunch' | 'Dinner'
 
 export interface Meal {
 	title: string
+	servings: number
 	prepTime: number
 	cookTime: number
 	totalTime: number
@@ -42,6 +43,7 @@ export interface GenerateMealPlanParams {
 	diet: DietType
 	sourceText: string
 	days?: number
+	servings?: number
 	onStep?: (step: number) => void
 }
 

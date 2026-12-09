@@ -656,7 +656,9 @@ interface OverviewProps {
 
 function Overview({ plans, savedPlans, isLoadingPlans, onNav, onOpenPlan, userData, selectedPlanId }: OverviewProps & { selectedPlanId: string | null }) {
   const totalDays = plans.reduce((a, p) => a + p.days.length, 0)
-  const totalMeals = totalDays * 3
+  const totalMeals = plans.reduce((total, plan) => total + plan.days.reduce((dayTotal, day) => (
+    dayTotal + [day.B, day.L, day.D].filter((meal) => meal.name !== 'N/A').length
+  ), 0), 0)
   const selectedPlan = plans.find(p => p.id === selectedPlanId) || plans[0] || null
   const planStartDate = selectedPlan?.activatedAt ? new Date(selectedPlan.activatedAt) : new Date()
   const todayIdx = getToday(planStartDate)
@@ -1551,6 +1553,8 @@ function SearchResults({
 interface GenerateProps {
   diet: DietType
   onDietChange: (diet: DietType) => void
+  servings: number
+  onServingsChange: (servings: number) => void
   groceryItems: string[]
   onItemsDetected: (items: string[], rawText: string) => void
   onItemError: (message: string) => void
@@ -1572,7 +1576,7 @@ interface GenerateProps {
 }
 
 function Generate({
-  diet, onDietChange, groceryItems, onItemsDetected, onItemError, onRemoveItem,
+  diet, onDietChange, servings, onServingsChange, groceryItems, onItemsDetected, onItemError, onRemoveItem,
   isLoading, isParsing, loadingStep, error, aiUnavailable, canGenerateMore,
   result, onGenerate, onReset, onDownload, setAuthOpen, showToast,
   onUpgradeRequired, resultRef
@@ -1706,14 +1710,28 @@ function Generate({
           </div>
 
           <div style={{ background: C.white, borderRadius: 16, padding: 18, border: `1px solid ${C.cardBdr}`, marginBottom: 18 }}>
-            <label htmlFor="dashboard-plan-duration" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
-              Plan Duration
-            </label>
-            <select id="dashboard-plan-duration" value={clampedPlanDays} onChange={event => setPlanDays(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
-              style={{ maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
-              <option value="auto">Auto ({autoDays} days)</option>
-              {availableDays.map(days => <option key={days} value={days}>{days} days</option>)}
-            </select>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+              <div>
+                <label htmlFor="dashboard-plan-duration" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
+                  Plan Duration
+                </label>
+                <select id="dashboard-plan-duration" value={clampedPlanDays} onChange={event => setPlanDays(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
+                  style={{ boxSizing: "border-box", width: "100%", maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
+                  <option value="auto">Auto ({autoDays} days)</option>
+                  {availableDays.map(days => <option key={days} value={days}>{days} days</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="dashboard-plan-servings" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
+                  Servings
+                </label>
+                <select id="dashboard-plan-servings" value={servings} onChange={event => onServingsChange(Number(event.target.value))}
+                  style={{ boxSizing: "border-box", width: "100%", maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
+                  {[1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count}</option>)}
+                </select>
+                <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Applies to every meal.</p>
+              </div>
+            </div>
             {availableDays.length < 3 && (
               <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Add more groceries to support a longer plan.</p>
             )}

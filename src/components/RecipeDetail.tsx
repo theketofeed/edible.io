@@ -116,6 +116,7 @@ export default function RecipeDetail({ meal, mealType, dayName, onBack, backLabe
         return {
             ...meal,
             title: meal.title || 'Untitled Recipe',
+            servings: Number.isInteger(meal.servings) && meal.servings >= 1 && meal.servings <= 6 ? meal.servings : 1,
             ingredients: Array.isArray(meal.ingredients) ? meal.ingredients : [],
             instructions: Array.isArray(meal.instructions) ? meal.instructions : [meal.instructions || 'No instructions provided.'],
             nutrition: meal.nutrition,
@@ -789,6 +790,9 @@ Made with Edible`
                                 </div>
                             </div>
                         </div>
+                        <p className="text-xs text-gray-500 font-medium mt-3">
+                            Servings: {safeMeal.servings} {safeMeal.servings === 1 ? 'serving' : 'servings'}
+                        </p>
 
                         {/* Mobile-only full-width Enter Cooking Mode button */}
                         <button

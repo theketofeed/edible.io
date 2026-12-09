@@ -21,7 +21,7 @@ export const STORY_STEPS: StoryStep[] = [
 		number: '02',
 		label: 'CHOOSE',
 		title: 'Choose your plan',
-		description: 'Pick a diet (keto, paleo, or your own) and how many days you want planned.',
+		description: 'Pick a diet, how many servings you need, and how many days you want planned.',
 	},
 	{
 		number: '03',

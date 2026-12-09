@@ -26,6 +26,9 @@ function normalizeMeal(value: unknown): Meal | undefined {
 
 	return {
 		title: typeof value.title === 'string' && value.title.trim() ? value.title : 'Untitled meal',
+		servings: typeof value.servings === 'number' && Number.isInteger(value.servings) && value.servings >= 1 && value.servings <= 6
+			? value.servings
+			: 1,
 		prepTime: numberValue(value.prepTime),
 		cookTime: numberValue(value.cookTime),
 		totalTime: numberValue(value.totalTime),
@@ -54,6 +57,7 @@ export function normalizeSavedPlan(record: SavedPlanRecord): { title: string; re
 		day: typeof day.day === 'string' && day.day.trim() ? day.day : `Day ${index + 1}`,
 		Breakfast: normalizeMeal(day.Breakfast) || {
 			title: 'Meal unavailable',
+			servings: 1,
 			prepTime: 0,
 			cookTime: 0,
 			totalTime: 0,

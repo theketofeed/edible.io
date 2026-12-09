@@ -144,6 +144,42 @@ function normalizeItem(value) {
   return cleaned
 }
 
+const QUANTITY_UNITS = 'kg|g|lbs?|lb|oz|ct|count|each|ea|gal|gallons?|ml|l|liters?|litres?|cans?|packs?|dozen'
+
+function parseQuantity(value) {
+  const match = value.trim().match(new RegExp(`^(?:x\\s*)?(\\d+(?:[.,]\\d+)?)(?:\\s*(${QUANTITY_UNITS}))?$`, 'i'))
+  if (!match) return null
+
+  const amount = match[1].replace(',', '.')
+  const unit = match[2]?.toLowerCase()
+  if (!unit && Number(amount) === 1) return ''
+  return `${amount}${unit ? ` ${unit}` : ''}`
+}
+
+function separateQuantity(value) {
+  const parenthetical = value.match(/^(.+?)\s+(\([^()]*\))$/)
+  if (parenthetical) {
+    const parsed = parseQuantity(parenthetical[2].slice(1, -1))
+    if (parsed !== null) return { name: parenthetical[1], suffix: parsed ? ` (${parsed})` : '' }
+    return { name: parenthetical[1], suffix: ` ${parenthetical[2].trim().toLowerCase().replace(/\s+/g, ' ')}` }
+  }
+
+  const quantityPattern = `((?:x\\s*)?\\d+(?:[.,]\\d+)?(?:\\s*(?:${QUANTITY_UNITS}))?)`
+  const leading = value.match(new RegExp(`^${quantityPattern}\\s+(.+)$`, 'i'))
+  if (leading) {
+    const parsed = parseQuantity(leading[1])
+    if (parsed !== null) return { name: leading[2], suffix: parsed ? ` (${parsed})` : '' }
+  }
+
+  const trailing = value.match(new RegExp(`^(.+?)\\s+${quantityPattern}$`, 'i'))
+  if (trailing) {
+    const parsed = parseQuantity(trailing[2])
+    if (parsed !== null) return { name: trailing[1], suffix: parsed ? ` (${parsed})` : '' }
+  }
+
+  return { name: value, suffix: '' }
+}
+
 function looksLikeFood(item) {
   if (!item || item.length < 2) return false
 
@@ -183,7 +219,8 @@ export function cleanGroceryList(inputItems) {
   for (const raw of inputItems) {
     if (!raw || typeof raw !== 'string') continue
 
-    const normalized = normalizeItem(raw).trim()
+    const separated = separateQuantity(raw.trim().replace(/\s+/g, ' '))
+    const normalized = normalizeItem(separated.name).trim()
     if (!normalized) continue
 
     if (normalized.length < 3) {
@@ -204,8 +241,9 @@ export function cleanGroceryList(inputItems) {
     const key = normalized.toLowerCase()
     if (!seen.has(key)) {
       seen.add(key)
-      cleaned.push(normalized)
-      console.log(`[Cleaning] Added: "${normalized}"`)
+      const output = `${normalized}${separated.suffix}`
+      cleaned.push(output)
+      console.log(`[Cleaning] Added: "${output}"`)
     }
   }
 

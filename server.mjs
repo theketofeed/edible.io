@@ -232,6 +232,7 @@ app.post('/api/plan', planLimiter, async (req, res) => {
 			items: validated.items,
 			diet: validated.diet,
 			days: validated.days,
+			servings: validated.servings,
 			apiKey,
 			signal: controller.signal,
 		})

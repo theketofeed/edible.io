@@ -8,7 +8,7 @@ interface Step {
 
 const STEPS: Step[] = [
 	{ number: 1, title: 'Upload Your Groceries', description: 'Snap a photo of your receipt or paste your shopping list, Edible pulls out your ingredients instantly.' },
-	{ number: 2, title: 'Choose Your Diet', description: 'Select from 8 dietary preferences: Keto, Vegan, Paleo, and more. Customize to match your lifestyle' },
+	{ number: 2, title: 'Choose Your Diet', description: 'Choose from 8 dietary preferences and set servings per meal to match your household.' },
 	{ number: 3, title: 'Get Your Plan', description: 'Receive a personalized meal plan with step-by-step recipes using only what you bought. No food waste!' }
 ]
 

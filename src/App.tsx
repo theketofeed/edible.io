@@ -100,6 +100,7 @@ function MainContent() {
 	}, [user, pendingCheckout])
 
 	const [diet, setDiet] = useState<DietType>('Balanced')
+	const [servings, setServings] = useState(1)
 	const [groceryItems, setGroceryItems] = useState<string[]>([])
 	const [planDaysSelection, setPlanDaysSelection] = useState<number | 'auto'>('auto')
 	const [sourceText, setSourceText] = useState('')
@@ -243,6 +244,7 @@ function MainContent() {
 				diet,
 				sourceText,
 				days: daysOverride ?? effectivePlanDays,
+				servings,
 				onStep: (step) => setLoadingStep(step),
 			})
 
@@ -275,7 +277,7 @@ function MainContent() {
 		} finally {
 			setIsLoading(false)
 		}
-	}, [diet, groceryItems, showToast, sourceText, effectivePlanDays, checkGenerationLimit, incrementGenerationCount])
+	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, checkGenerationLimit, incrementGenerationCount])
 
 	const handleRegenerate = useCallback(() => {
 		if (canGenerate) void handleGenerate()
@@ -413,16 +415,37 @@ function MainContent() {
 																	Choose how long you want your meal plan to last
 																</p>
 															</div>
-															<select
-																className="w-48 px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-gray-50/50 hover:bg-gray-50 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200/50 transition-all cursor-pointer"
-																value={clampedPlanDaysSelection}
-																onChange={(e) => setPlanDaysSelection(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
-															>
-																<option value="auto">Auto ({autoPlanDays} days)</option>
-																{planDayOptions.map((days) => (
-																	<option key={days} value={days}>{days} days</option>
-																))}
-															</select>
+															<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+																<div>
+																	<label htmlFor="plan-duration" className="block text-xs font-bold text-gray-500 mb-1.5">Plan length</label>
+																	<select
+																		id="plan-duration"
+																		className="w-full px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-gray-50/50 hover:bg-gray-50 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200/50 transition-all cursor-pointer"
+																		value={clampedPlanDaysSelection}
+																		onChange={(e) => setPlanDaysSelection(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
+																	>
+																		<option value="auto">Auto ({autoPlanDays} days)</option>
+																		{planDayOptions.map((days) => (
+																			<option key={days} value={days}>{days} days</option>
+																		))}
+																	</select>
+																</div>
+																<div>
+																	<label htmlFor="plan-servings" className="block text-xs font-bold text-gray-500 mb-1.5">Servings</label>
+																	<select
+																		id="plan-servings"
+																		className="w-full px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-gray-50/50 hover:bg-gray-50 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200/50 transition-all cursor-pointer"
+																		value={servings}
+																		onChange={(e) => setServings(Number(e.target.value))}
+																		disabled={isLoading}
+																	>
+																		{[1, 2, 3, 4, 5, 6].map((count) => (
+																			<option key={count} value={count}>{count}</option>
+																		))}
+																	</select>
+																	<p className="text-xs text-gray-400 font-medium mt-1.5">Applies to every meal</p>
+																</div>
+															</div>
 															{hasHiddenPlanLengths && (
 																<p className="text-xs text-gray-400 font-medium mt-1.5">
 																	Add more items to your list to unlock longer plans
@@ -542,6 +565,8 @@ function MainContent() {
 				<EdibleDashboard
 					diet={diet}
 					onDietChange={setDiet}
+					servings={servings}
+					onServingsChange={setServings}
 					groceryItems={groceryItems}
 					onItemsDetected={onItemsDetected}
 					onItemError={onItemError}
@@ -647,7 +672,7 @@ function RecipeWrapper({ result, showToast }: {
 		if (location.state?.meal) return location.state.meal
 		if (!result || !isValidMealType) return null
 		if (parsedDayIndex < 0 || parsedDayIndex >= result.days.length) return null
-		return result.days[parsedDayIndex][mealType as 'Breakfast' | 'Lunch' | 'Dinner']
+		return result.days[parsedDayIndex]?.[mealType as 'Breakfast' | 'Lunch' | 'Dinner'] ?? null
 	}, [location.state?.meal, result, parsedDayIndex, mealType, isValidMealType])
 
 	useEffect(() => {
@@ -657,7 +682,11 @@ function RecipeWrapper({ result, showToast }: {
 	// If the meal is missing and we don't even have a result, it might be a direct link
 	// We'll let RecipeDetail show the skeleton while it "loads" if we want, 
 	// or show an error if it's definitely an invalid request.
-	const isInvalidRequest = !location.state?.meal && (!isValidMealType || (result && (parsedDayIndex < 0 || parsedDayIndex >= result.days.length)))
+	const isInvalidRequest = !location.state?.meal && (!isValidMealType || (result && (
+		parsedDayIndex < 0
+		|| parsedDayIndex >= result.days.length
+		|| !result.days[parsedDayIndex]?.[mealType as 'Breakfast' | 'Lunch' | 'Dinner']
+	)))
 
 	if (isInvalidRequest) {
 		return (

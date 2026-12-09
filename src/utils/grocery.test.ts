@@ -188,6 +188,33 @@ describe('cleanGroceryList - Mindee Integration', () => {
       expect(result.length).toBe(3)
     })
 
+    it('should preserve leading, trailing, and parenthetical quantities while deduplicating by name', () => {
+      const input = [
+        '2 lb Bananas',
+        'Eggs 12 ct',
+        '12 ct Eggs',
+        '1.5 kg Chicken Thighs',
+        'Rice (5kg bag)',
+        '3 Onions',
+        'Milk 1 gal',
+        'Eggs',
+        'Garri x2',
+        'TAX',
+        'TOTAL 24.50',
+      ]
+
+      expect(cleanGroceryList(input)).toEqual([
+        'bananas (2 lb)',
+        'eggs (12 ct)',
+        'chicken thighs (1.5 kg)',
+        'rice (5kg bag)',
+        'onions (3)',
+        'milk (1 gal)',
+        'garri (2)',
+      ])
+      expect(cleanGroceryList(['1 Egg'])).toEqual(['egg'])
+    })
+
     it('should remove prices', () => {
       const input = ['chicken $8.99', 'spinach $2.50', 'rice']
       const result = cleanGroceryList(input)

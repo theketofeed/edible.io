@@ -35,6 +35,7 @@ const STEP1_SYSTEM = 'You are an experienced working chef and recipe developer f
 const STEP1_TEMPLATE = `Grocery items the person bought: {items}
 Diet: {diet}
 Days: {days}. Meals per day: breakfast, lunch, dinner.
+Servings per meal: {servings}.
 
 Task: propose {N} dish concepts for each slot (breakfast, lunch, dinner). Propose more than will be used, so a later editor can pick the best.
 
@@ -60,10 +61,12 @@ const STEP2_SYSTEM = 'You are a strict head chef and menu editor. You cut anythi
 const STEP2_TEMPLATE = `Grocery items: {items}
 Diet: {diet}
 Days: {days}
+Servings per meal: {servings}
+Use the listed amounts to estimate how many meals of {servings} servings the groceries can support. If amounts are missing, judge conservatively from item names. When unsure, do not shorten the plan.
 Cuisine: {cuisine}
 Candidate concepts (JSON): {concepts}
 
-Task: choose the final meal plan. One breakfast, one lunch and one dinner for each day, using only the candidates above. You may fix the wording of a title (return it as final_title) but you may not change what the dish is.
+Task: choose the final meal plan, using only the candidates above. Choose one breakfast, one lunch and one dinner per day until the groceries cannot support the requested servings. Stop at the last meal the groceries can support. Never exceed the requested days and never return fewer than 3 meals. The plan may end partway through its last day. Day 1 breakfast must always be present. If a slot is omitted, omit every later slot and day too. You may fix the wording of a title (return it as final_title) but you may not change what the dish is.
 
 Rules:
 1. Cut any concept a reader could not picture as one clear dish, any hybrid (is it a burger or a wrap), any forced or odd pairing, any invented generic dish (ingredient plus generic dish type) that is not a real named dish, any snack or drink treated as a meal component, any dish that someone from the stated cuisine would not recognize or would not eat that way, any title that repeats a component already inherent to the dish, and any title whose accompaniment is not on the grocery list or a pantry staple. Also cut any concept whose key_ingredients include something that is neither on the grocery list nor a basic pantry staple.
@@ -74,7 +77,59 @@ Rules:
 6. A concept may be used on two different days (cook once, eat twice) only if it is batch-friendly (soup, stew, rice dish, curry, pasta dish) or the grocery list has fewer than 12 items. Never use a concept more than twice.
 7. Respect the diet.
 
-Return only JSON: {"plan": [{"day": 1, "breakfast": {"id": string, "final_title": string}, "lunch": {"id": string, "final_title": string}, "dinner": {"id": string, "final_title": string}}], "rejected": [{"id": string, "reason": string}], "unused": [string]}`
+Return only JSON. Each plan day has a numeric day and the chosen slot objects, with omitted later slots either absent or null. Example ending after Day 2 Lunch: {"plan": [{"day": 1, "breakfast": {"id": "b1", "final_title": "Egg Frittata"}, "lunch": {"id": "l1", "final_title": "Tuna Wrap"}, "dinner": {"id": "d1", "final_title": "Rice Bowl"}}, {"day": 2, "breakfast": {"id": "b2", "final_title": "Cheese Omelette"}, "lunch": {"id": "l2", "final_title": "Pea Rice"}, "dinner": null}], "rejected": [{"id": "b3", "reason": "reason"}], "unused": []}`
+
+function validateStep2Plan(plan, concepts, requestedDays) {
+  if (!Array.isArray(plan) || plan.length === 0) return { ok: false, reason: 'plan must contain at least one day' }
+  if (plan.length > requestedDays) return { ok: false, reason: `plan exceeds requested ${requestedDays} days` }
+  if (!plan[0]?.breakfast) return { ok: false, reason: 'Day 1 breakfast is required' }
+
+  const slots = ['breakfast', 'lunch', 'dinner']
+  const conceptById = new Map((Array.isArray(concepts) ? concepts : []).map((concept) => [concept?.id, concept]))
+  const meals = []
+  let planEnded = false
+
+  for (let index = 0; index < plan.length; index += 1) {
+    const day = plan[index]
+    if (planEnded) return { ok: false, reason: `day ${index + 1} appears after the plan ended` }
+    if (!day || typeof day !== 'object' || Array.isArray(day) || day.day !== index + 1) {
+      return { ok: false, reason: `day ${index + 1} is missing or out of sequence` }
+    }
+
+    let dayMealCount = 0
+    let dayEnded = false
+    for (const slot of slots) {
+      const chosen = day[slot]
+      if (chosen === undefined || chosen === null) {
+        dayEnded = true
+        planEnded = true
+        continue
+      }
+      if (dayEnded) return { ok: false, reason: `day ${index + 1} has a gap before ${slot}` }
+      if (typeof chosen !== 'object' || Array.isArray(chosen)) {
+        return { ok: false, reason: `day ${index + 1} ${slot} must be a meal object or null` }
+      }
+      const concept = conceptById.get(chosen.id)
+      if (!concept) return { ok: false, reason: `day ${index + 1} ${slot} referenced unknown concept ${chosen.id ?? 'n/a'}` }
+      if (typeof chosen.final_title !== 'string' || !chosen.final_title.trim()) {
+        return { ok: false, reason: `day ${index + 1} ${slot} has an empty final_title` }
+      }
+      meals.push({
+        day: index + 1,
+        slot,
+        final_title: chosen.final_title,
+        serve_with: concept.serve_with,
+        key_ingredients: concept.key_ingredients,
+        flavor_engine: concept.flavor_engine,
+      })
+      dayMealCount += 1
+    }
+    if (dayMealCount === 0) return { ok: false, reason: `day ${index + 1} has no meals` }
+  }
+
+  if (meals.length < 3) return { ok: false, reason: 'plan must contain at least 3 meals' }
+  return { ok: true, days: plan.length, meals }
+}
 
 const REQUIREMENTS = `Requirements per recipe:
 - 4-7 detailed instruction steps (last step always "ENJOY!❤️")
@@ -147,7 +202,14 @@ function fillStep1(receipt, items) {
     .replace('{items}', items.join(', '))
     .replace('{diet}', receipt.diet)
     .replace('{days}', String(receipt.days))
+    .replace('{servings}', String(getReceiptServings(receipt)))
     .replace('{N}', String(Math.ceil(receipt.days * 1.6)))
+}
+
+function getReceiptServings(receipt) {
+  return Number.isInteger(receipt.servings) && receipt.servings >= 1 && receipt.servings <= 6
+    ? receipt.servings
+    : 1
 }
 
 function extractText(payload) {
@@ -281,23 +343,47 @@ async function runRetry(config, apiKey, { receiptId, stepNumber, onResult }) {
 
 function buildWritePrompt(receipt, items, cuisine, mealList) {
   const itemsList = items.map((item, index) => `${index + 1}. ${item}`).join('\n')
+  const servings = getReceiptServings(receipt)
+  const actualDays = mealList.reduce((max, meal) => Math.max(max, meal.day), 0)
   const dietRule = DIET_RULES[receipt.diet]
   const forbidden = DIET_FORBIDDEN[receipt.diet] || []
   const forbiddenNote = forbidden.length ? `\nFORBIDDEN for ${receipt.diet}: ${forbidden.join(', ')}` : ''
-  const requirements = receipt.days === 7 ? COMPACT_REQUIREMENTS : REQUIREMENTS
+  const requirements = actualDays === 7 ? COMPACT_REQUIREMENTS : REQUIREMENTS
   const mealText = mealList.map((meal) =>
     `${JSON.stringify({ day: meal.day, slot: meal.slot, final_title: meal.final_title, serve_with: meal.serve_with, key_ingredients: meal.key_ingredients, flavor_engine: meal.flavor_engine, cuisine })}`
   ).join('\n')
+  const schemaDays = Array.from({ length: actualDays }, (_, index) => {
+    const dayNumber = index + 1
+    const dayMeals = mealList.filter((meal) => meal.day === dayNumber)
+    const daySchema = { day: `Day ${dayNumber}` }
+    for (const meal of dayMeals) {
+      const slot = meal.slot[0].toUpperCase() + meal.slot.slice(1)
+      daySchema[slot] = {
+        title: meal.final_title,
+        instructions: ['Step 1', 'Step 2', 'ENJOY!❤️'],
+        ingredients: ['ingredient 1', 'ingredient 2'],
+        tips: ['Chef tip specific to this recipe'],
+        prepTime: 10,
+        cookTime: 15,
+        totalTime: 25,
+        nutrition: { calories: 350, protein: 20, carbs: 40, fat: 12, fiber: 5, sodium: 480, sugars: 6 },
+      }
+    }
+    return JSON.stringify(daySchema)
+  }).join(',\n    ')
 
   return `You are a Michelin-star meal planning chef. Write full recipes for exactly these meals, in this order, using exactly these titles:
 ${mealText}
 
 Cuisine: ${cuisine}
+Servings per meal: ${servings}.
 
 DIET RULE: ${dietRule}${forbiddenNote}
 
 GROCERY LIST (use ONLY these + basic pantry staples like salt, pepper, oil, garlic):
 ${itemsList}
+
+Write ingredient quantities for exactly ${servings} servings per meal. Nutrition values must be per serving.
 
 CRITICAL CULINARY RULES:
 1. Create COHESIVE, REALISTIC meals. Do NOT just throw random ingredients together (e.g., no "Apple and Egg Breakfast" or "Banana Chicken"). If the ingredients don't naturally go together, rely heavily on the pantry staples to bridge them or separate them (e.g., eat the apple as a side).
@@ -310,24 +396,8 @@ CRITICAL CULINARY RULES:
 Return ONLY valid JSON (no markdown, no commentary):
 If ingredients are insufficient to create a meaningful meal for a slot, use null for that slot instead of a placeholder name. Never output a meal named literally 'Lunch', 'Dinner', or 'Breakfast'; these are placeholders and are not acceptable meal names.
 {
-  "totalDays": ${receipt.days},
-  "days": [
-    {
-      "day": "Day 1",
-      "Breakfast": {
-        "title": "Plain Recipe Title",
-        "instructions": ["Step 1", "Step 2", "ENJOY!❤️"],
-        "ingredients": ["ingredient 1", "ingredient 2"],
-        "tips": ["Chef tip specific to this recipe"],
-        "prepTime": 10,
-        "cookTime": 15,
-        "totalTime": 25,
-        "nutrition": { "calories": 350, "protein": 20, "carbs": 40, "fat": 12, "fiber": 5, "sodium": 480, "sugars": 6 }
-      },
-      "Lunch": { ... },
-      "Dinner": { ... }
-    }
-  ]
+  "totalDays": ${actualDays},
+  "days": [${schemaDays}]
 }
 
 ${requirements}`
@@ -352,6 +422,7 @@ async function generate(receipt, apiKey, outputPath, prepared, conceptModel, onR
     .replace('{items}', prepared.items.join(', '))
     .replace('{diet}', receipt.diet)
     .replace('{days}', String(receipt.days))
+    .replaceAll('{servings}', String(getReceiptServings(receipt)))
     .replace('{cuisine}', step1.cuisine)
     .replace('{concepts}', JSON.stringify(step1.concepts))
   const step2Result = await runRetry({
@@ -366,24 +437,9 @@ async function generate(receipt, apiKey, outputPath, prepared, conceptModel, onR
   if (!step2Result.parsed || !Array.isArray(step2Result.parsed.plan)) throw new Error('Step 2 JSON did not contain a plan')
   console.log(`${receipt.id}: Step 2 time ${step2Result.elapsedMs}ms; input tokens ${step2Result.inputTokens ?? 'n/a'}; output tokens ${step2Result.outputTokens ?? 'n/a'}`)
 
-  const step2 = step2Result.parsed
-  const conceptById = new Map(step1.concepts.map((concept) => [concept.id, concept]))
-  const mealList = []
-  for (const day of step2.plan) {
-    for (const slot of ['breakfast', 'lunch', 'dinner']) {
-      const chosen = day[slot]
-      const concept = conceptById.get(chosen?.id)
-      if (!concept) throw new Error(`Step 2 referenced unknown concept ${chosen?.id}`)
-      mealList.push({
-        day: day.day,
-        slot,
-        final_title: chosen.final_title,
-        serve_with: concept.serve_with,
-        key_ingredients: concept.key_ingredients,
-        flavor_engine: concept.flavor_engine,
-      })
-    }
-  }
+  const validation = validateStep2Plan(step2Result.parsed.plan, step1.concepts, receipt.days)
+  if (!validation.ok) throw new Error(`Step 2 validation failed: ${validation.reason}`)
+  const mealList = validation.meals
 
   const writePrompt = buildWritePrompt(receipt, prepared.items, step1.cuisine, mealList)
   const step3Result = await runRetry({
@@ -397,15 +453,21 @@ async function generate(receipt, apiKey, outputPath, prepared, conceptModel, onR
   if (!step3Result.parsed || !Array.isArray(step3Result.parsed.days)) throw new Error('Step 3 JSON did not contain a days array')
   console.log(`${receipt.id}: Step 3 time ${step3Result.elapsedMs}ms; input tokens ${step3Result.inputTokens ?? 'n/a'}; output tokens ${step3Result.outputTokens ?? 'n/a'}`)
 
-  let mealIndex = 0
-  for (const day of step3Result.parsed.days) {
-    for (const slot of ['Breakfast', 'Lunch', 'Dinner']) {
-      const meal = day[slot]
-      const selected = mealList[mealIndex]
-      if (meal && typeof meal === 'object' && selected) meal.title = selected.final_title
-      mealIndex += 1
+  const shapedDays = Array.from({ length: validation.days }, (_, index) => {
+    const dayNumber = index + 1
+    const rawDay = step3Result.parsed.days[index]
+    const shapedDay = { day: `Day ${dayNumber}` }
+    for (const selected of mealList.filter((meal) => meal.day === dayNumber)) {
+      const slot = selected.slot[0].toUpperCase() + selected.slot.slice(1)
+      const meal = rawDay?.[slot]
+      if (meal && typeof meal === 'object' && !Array.isArray(meal)) {
+        shapedDay[slot] = { ...meal, title: selected.final_title }
+      }
     }
-  }
+    return shapedDay
+  })
+  step3Result.parsed.days = shapedDays
+  step3Result.parsed.totalDays = shapedDays.length
 
   await fs.mkdir(path.dirname(outputPath), { recursive: true })
   await fs.writeFile(outputPath, `${JSON.stringify(step3Result.parsed, null, 2)}\n`, 'utf8')

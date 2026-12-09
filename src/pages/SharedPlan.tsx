@@ -167,6 +167,7 @@ export default function SharedPlan() {
   }))
 
   const diet = plan.plan_data?.diet || 'Balanced'
+  const mealCount = days.reduce((count, day) => count + [day.B, day.L, day.D].filter((meal) => meal.name !== 'N/A').length, 0)
 
   return (
     <div style={{ minHeight: '100vh', background: '#f5f3ef', fontFamily: "'Open Sans', ui-sans-serif, system-ui, sans-serif" }}>
@@ -187,7 +188,7 @@ export default function SharedPlan() {
         <div style={{ marginBottom: 24 }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: '#c6a0f6', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{diet} Plan</span>
           <h1 style={{ fontSize: 26, fontWeight: 800, color: '#111827', margin: '6px 0 4px', lineHeight: 1.2 }}>{plan.title}</h1>
-          <p style={{ fontSize: 13, color: '#9ca3af', fontWeight: 500, margin: 0 }}>{days.length} days · {days.length * 3} meals</p>
+          <p style={{ fontSize: 13, color: '#9ca3af', fontWeight: 500, margin: 0 }}>{days.length} days · {mealCount} meals</p>
         </div>
 
         {/* Days */}

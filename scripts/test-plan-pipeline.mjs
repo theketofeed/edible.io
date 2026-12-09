@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { cleanGroceryList } from './eval/lib/grocery-clean.mjs'
 import {
   buildStep1Prompt,
+  buildStep2Prompt,
   filterItemsByDiet,
   getStep3SplitPlan,
   runPlanPipeline,
@@ -15,20 +16,23 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const RECEIPTS_PATH = path.join(SCRIPT_DIR, 'eval', 'receipts.json')
 const ENV_PATH = path.join(REPO_ROOT, '.env.local')
 const OUTPUT_DIR = path.join(SCRIPT_DIR, 'eval', 'out', 'prod-test')
-const USAGE = 'Usage: node scripts/test-plan-pipeline.mjs --receipt r08 --days 3 [--dry-run]'
+const USAGE = 'Usage: node scripts/test-plan-pipeline.mjs --receipt r08 --days 3 [--servings 1-6] [--dry-run]'
 const SLOTS = ['Breakfast', 'Lunch', 'Dinner']
 
 function parseArgs(argv) {
-  const options = { receipt: null, days: null, dryRun: false }
+  const options = { receipt: null, days: null, servings: 1, dryRun: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--receipt') options.receipt = argv[++index]
     else if (arg === '--days') {
       options.days = Number(argv[++index])
+    } else if (arg === '--servings') {
+      options.servings = Number(argv[++index])
     } else if (arg === '--dry-run') options.dryRun = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
-  if (!options.receipt || !Number.isInteger(options.days) || options.days < 1 || options.days > 7) {
+  if (!options.receipt || !Number.isInteger(options.days) || options.days < 1 || options.days > 7
+    || !Number.isInteger(options.servings) || options.servings < 1 || options.servings > 6) {
     throw new Error(USAGE)
   }
   return options
@@ -74,15 +78,14 @@ function printValidation(validation) {
     console.log(`Request validation: ok=false; reason=${validation.reason}`)
     return
   }
-  console.log(`Request validation: ok=true; items=${validation.items.length}; diet=${validation.diet}; days=${validation.days}`)
+  console.log(`Request validation: ok=true; items=${validation.items.length}; diet=${validation.diet}; days=${validation.days}; servings=${validation.servings}`)
 }
 
 function printSplitPlan(days) {
   const parts = getStep3SplitPlan(days)
   console.log(`Step 3 split: ${parts.length > 1 ? `yes, ${parts.length} parallel calls` : 'no, one call'}`)
   parts.forEach((part, index) => {
-    const meals = part.dayCount * 3
-    console.log(`  call ${index + 1}: Day ${part.startDay} to Day ${part.endDay}; ${meals} meals; timeout ${part.timeoutMs}ms`)
+    console.log(`  call ${index + 1}: Day ${part.startDay} to Day ${part.endDay}; timeout ${part.timeoutMs}ms`)
   })
 }
 
@@ -98,14 +101,28 @@ function check(title, ok, detail) {
   return ok
 }
 
-function printStructureChecks(plan, days) {
-  let allOk = check(`day count is ${days}`, plan.days.length === days, `got ${plan.days.length}`)
+function printStructureChecks(plan, days, servings) {
+  let allOk = check(`day count is at most ${days}`, plan.days.length >= 1 && plan.days.length <= days, `got ${plan.days.length}`)
+  const mealCount = plan.days.reduce((count, day) => count + SLOTS.filter((slot) => day?.[slot]).length, 0)
+  allOk = check('at least 3 meals', mealCount >= 3, `got ${mealCount}`) && allOk
+  allOk = check('totalDays matches returned days', plan.totalDays === plan.days.length, `got ${plan.totalDays}`) && allOk
+  let planEnded = false
   for (let index = 0; index < plan.days.length; index += 1) {
     const day = plan.days[index]
     const label = `Day ${index + 1}`
     allOk = check(`${label} key`, day?.day === label, `got ${day?.day ?? 'missing'}`) && allOk
+    let dayMealCount = 0
     for (const slot of SLOTS) {
       const meal = day?.[slot]
+      if (!meal) {
+        planEnded = true
+        continue
+      }
+      if (planEnded) {
+        allOk = check(`${label} ${slot} follows a gap`, false, 'a later slot exists') && allOk
+        continue
+      }
+      dayMealCount += 1
       const instructionsOk = Array.isArray(meal?.instructions) && meal.instructions.at(-1) === 'ENJOY!❤️'
       const ingredientsOk = Array.isArray(meal?.ingredients)
       const nutritionOk = Boolean(meal?.nutrition && typeof meal.nutrition === 'object' && !Array.isArray(meal.nutrition))
@@ -115,8 +132,11 @@ function printStructureChecks(plan, days) {
       allOk = check('instructions end in ENJOY!❤️', instructionsOk, Array.isArray(meal?.instructions) ? `last=${JSON.stringify(meal.instructions.at(-1))}` : 'not an array') && allOk
       allOk = check('ingredients array', ingredientsOk, `got ${typeof meal?.ingredients}`) && allOk
       allOk = check('nutrition object', nutritionOk, `got ${typeof meal?.nutrition}`) && allOk
+      allOk = check(`servings is ${servings}`, meal?.servings === servings, `got ${meal?.servings ?? 'missing'}`) && allOk
     }
+    allOk = check(`${label} has a meal`, dayMealCount > 0, 'no meals') && allOk
   }
+  allOk = check('Day 1 breakfast is present', Boolean(plan.days[0]?.Breakfast), 'missing') && allOk
   console.log(`Structure checks: ${allOk ? 'ALL PASS' : 'FAILED'}`)
   return allOk
 }
@@ -140,17 +160,19 @@ async function main() {
   }
 
   const items = prepareItems(receipt.items, receipt.diet)
-  const validation = validatePlanRequest({ items, diet: receipt.diet, days: options.days })
+  const validation = validatePlanRequest({ items, diet: receipt.diet, days: options.days, servings: options.servings })
 
-  console.log(`Receipt: ${receipt.id}; diet: ${receipt.diet}; days: ${options.days}; cleaned items: ${items.length}`)
+  console.log(`Receipt: ${receipt.id}; diet: ${receipt.diet}; days: ${options.days}; servings: ${options.servings}; cleaned items: ${items.length}`)
   printValidation(validation)
 
   if (options.dryRun) {
     console.log('Dry run. No API call.')
     console.log('STEP 1 PROMPT:')
-    console.log(buildStep1Prompt(items, receipt.diet, options.days))
+    console.log(buildStep1Prompt(items, receipt.diet, options.days, options.servings))
+    console.log('STEP 2 PROMPT:')
+    console.log(buildStep2Prompt(items, receipt.diet, options.days, options.servings, 'Cuisine from the groceries', []))
     console.log('STEP 3 PLAN:')
-    printSplitPlan(options.days)
+    console.log(`Step 3 split will use the actual day and slot structure returned by Step 2, up to ${options.days} days.`)
     return
   }
 
@@ -172,13 +194,14 @@ async function main() {
     items: validation.items,
     diet: validation.diet,
     days: validation.days,
+    servings: validation.servings,
     apiKey,
     onStepResult: (info) => steps.push(info),
   })
 
   console.log('Step metrics:')
   printStepMetrics(steps)
-  printSplitPlan(options.days)
+  printSplitPlan(plan.days.length)
 
   await fs.mkdir(OUTPUT_DIR, { recursive: true })
   const outputPath = path.join(OUTPUT_DIR, `${receipt.id}-${options.days}d.json`)
@@ -192,7 +215,7 @@ async function main() {
     }
   }
 
-  if (!printStructureChecks(plan, options.days)) process.exitCode = 1
+  if (!printStructureChecks(plan, options.days, options.servings)) process.exitCode = 1
 }
 
 main().catch((error) => {

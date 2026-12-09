@@ -25,6 +25,11 @@ const FAQ_ITEMS: FAQItem[] = [
     icon: <PencilLine className="w-5 h-5 text-purple-500" />
   },
   {
+    question: 'How many servings is each meal?',
+    answer: 'Choose the number of servings per meal when you create a plan, so recipes are sized for your household.',
+    icon: <Sparkles className="w-5 h-5 text-purple-500" />
+  },
+  {
     question: 'How many diets do you support?',
     answer: 'Eight: Balanced, Keto, Vegan, Vegetarian, Paleo, Low-Carb, High-Protein, and Mediterranean. Pick one when you generate and Edible builds the whole week around it.',
     icon: <Salad className="w-5 h-5 text-purple-500" />

@@ -51,7 +51,7 @@ const DIET_FORBIDDEN: Partial<Record<DietType, string[]>> = {
 }
 
 // ─── Prompt Builder (lean & focused) ─────────────────────────────────────────
-function buildPrompt(items: string[], diet: DietType, days: number): string {
+function buildPrompt(items: string[], diet: DietType, days: number, servings: number): string {
   const itemsList = items.map((item, i) => `${i + 1}. ${item}`).join('\n')
   const dietRule = DIET_RULES[diet]
   const forbidden = DIET_FORBIDDEN[diet]
@@ -80,9 +80,12 @@ function buildPrompt(items: string[], diet: DietType, days: number): string {
   return `You are a Michelin-star meal planning chef. Create a ${days}-day ${diet} meal plan.
 
 DIET RULE: ${dietRule}${forbiddenNote}
+Servings per meal: ${servings}.
 
 GROCERY LIST (use ONLY these + basic pantry staples like salt, pepper, oil, garlic):
 ${itemsList}
+
+Write ingredient quantities for exactly ${servings} servings per meal. Nutrition values must be per serving.
 
 CRITICAL CULINARY RULES:
 1. Create COHESIVE, REALISTIC meals. Do NOT just throw random ingredients together (e.g., no "Apple and Egg Breakfast" or "Banana Chicken"). If the ingredients don't naturally go together, rely heavily on the pantry staples to bridge them or separate them (e.g., eat the apple as a side).
@@ -121,10 +124,11 @@ ${requirements}`
 }
 
 // ─── Response coercion ────────────────────────────────────────────────────────
-function coerceMeal(meal: any, fallbackTitle: string, context: string = ''): Meal {
+function coerceMeal(meal: any, fallbackTitle: string, servings: number, context: string = ''): Meal {
   if (!meal || typeof meal !== 'object' || !meal.title) {
     return {
       title: fallbackTitle,
+      servings,
       prepTime: 10,
       cookTime: 10,
       totalTime: 20,
@@ -152,6 +156,7 @@ function coerceMeal(meal: any, fallbackTitle: string, context: string = ''): Mea
 
   const baseMeal: Meal = {
     title: cleanMealTitle(String(meal.title)),
+    servings,
     prepTime: Number(meal.prepTime) || 5,
     cookTime: Number(meal.cookTime) || 10,
     totalTime: Number(meal.totalTime) || (Number(meal.prepTime) || 5) + (Number(meal.cookTime) || 10),
@@ -161,11 +166,16 @@ function coerceMeal(meal: any, fallbackTitle: string, context: string = ''): Mea
   }
 
   if (meal.nutrition && typeof meal.nutrition === 'object') {
+    const nutritionValue = (value: any, fallback: number) =>
+      value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === '')
+        && Number.isFinite(Number(value))
+        ? Number(value)
+        : fallback
     baseMeal.nutrition = {
-      calories: Number(meal.nutrition.calories) || 400,
-      protein: Number(meal.nutrition.protein) || 20,
-      carbs: Number(meal.nutrition.carbs) || 40,
-      fat: Number(meal.nutrition.fat) || 15,
+      calories: nutritionValue(meal.nutrition.calories, 400),
+      protein: nutritionValue(meal.nutrition.protein, 20),
+      carbs: nutritionValue(meal.nutrition.carbs, 40),
+      fat: nutritionValue(meal.nutrition.fat, 15),
       fiber: meal.nutrition.fiber !== undefined ? Number(meal.nutrition.fiber) : undefined,
       sodium: meal.nutrition.sodium !== undefined ? Number(meal.nutrition.sodium) : undefined,
       sugars: meal.nutrition.sugars !== undefined ? Number(meal.nutrition.sugars) : undefined,
@@ -175,7 +185,7 @@ function coerceMeal(meal: any, fallbackTitle: string, context: string = ''): Mea
   return baseMeal
 }
 
-function coerceDaysStructure(raw: any): { totalDays: number; days: DayMeals[] } {
+function coerceDaysStructure(raw: any, servings = 1): { totalDays: number; days: DayMeals[] } {
   if (!raw) return { totalDays: 0, days: [] }
 
   const rawDays = Array.isArray(raw.days) ? raw.days : []
@@ -196,9 +206,9 @@ function coerceDaysStructure(raw: any): { totalDays: number; days: DayMeals[] } 
   for (let idx = 0; idx < Math.min(rawDays.length, 7); idx++) {
     const d = rawDays[idx]
 
-    const breakfast = isValidMeal(d?.Breakfast) ? coerceMeal(d.Breakfast, 'Breakfast') : null
-    const lunch = isValidMeal(d?.Lunch) ? coerceMeal(d.Lunch, 'Lunch') : null
-    const dinner = isValidMeal(d?.Dinner) ? coerceMeal(d.Dinner, 'Dinner') : null
+    const breakfast = isValidMeal(d?.Breakfast) ? coerceMeal(d.Breakfast, 'Breakfast', servings) : null
+    const lunch = isValidMeal(d?.Lunch) ? coerceMeal(d.Lunch, 'Lunch', servings) : null
+    const dinner = isValidMeal(d?.Dinner) ? coerceMeal(d.Dinner, 'Dinner', servings) : null
 
     // If breakfast itself is invalid, stop here
     if (!breakfast) break
@@ -257,7 +267,7 @@ function stripMarkdownJsonFence(text: string): string {
     .trim()
 }
 
-async function callClaude(prompt: string, days: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
+async function callClaude(prompt: string, days: number, servings: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
   console.log('[Claude] Calling backend proxy...')
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
   // B-lite: the whole pipe uses one per-plan-size budget derived from the same
@@ -304,7 +314,7 @@ async function callClaude(prompt: string, days: number): Promise<{ totalDays: nu
 
     const cleaned = stripMarkdownJsonFence(content)
     const parsed = JSON.parse(cleaned)
-    const result = coerceDaysStructure(parsed)
+    const result = coerceDaysStructure(parsed, servings)
     console.log('[Claude] ✅ Success —', result.days.length, 'days')
     return result
   } catch (err) {
@@ -313,7 +323,7 @@ async function callClaude(prompt: string, days: number): Promise<{ totalDays: nu
   }
 }
 
-async function callPipeline(items: string[], diet: DietType, days: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
+async function callPipeline(items: string[], diet: DietType, days: number, servings: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
   console.log(`[Pipeline] Calling backend pipeline with ${items.length} items for ${days} days`)
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
@@ -321,7 +331,7 @@ async function callPipeline(items: string[], diet: DietType, days: number): Prom
     const response = await fetch(`${backendUrl}/api/plan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, diet, days }),
+      body: JSON.stringify({ items, diet, days, servings }),
       signal: AbortSignal.timeout(PIPELINE_FRONTEND_MS),
     })
 
@@ -344,7 +354,7 @@ async function callPipeline(items: string[], diet: DietType, days: number): Prom
   }
 }
 
-async function callGemini(prompt: string, days: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
+async function callGemini(prompt: string, days: number, servings: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
   console.log('[Gemini] Calling backend proxy...')
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
@@ -382,7 +392,7 @@ async function callGemini(prompt: string, days: number): Promise<{ totalDays: nu
 
     const cleaned = stripMarkdownJsonFence(content)
     const parsed = JSON.parse(cleaned)
-    const result = coerceDaysStructure(parsed)
+    const result = coerceDaysStructure(parsed, servings)
     console.log('[Gemini] ✅ Success —', result.days.length, 'days')
     return result
   } catch (err) {
@@ -391,7 +401,7 @@ async function callGemini(prompt: string, days: number): Promise<{ totalDays: nu
   }
 }
 
-async function callGroq(prompt: string): Promise<{ totalDays: number; days: DayMeals[] } | null> {
+async function callGroq(prompt: string, servings: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
   console.log('[Groq] Calling backend proxy...')
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
@@ -422,7 +432,7 @@ async function callGroq(prompt: string): Promise<{ totalDays: number; days: DayM
     // Strip markdown code fences if present (validator was removed on backend)
     const cleaned = stripMarkdownJsonFence(content)
     const parsed = JSON.parse(cleaned)
-    const result = coerceDaysStructure(parsed)
+    const result = coerceDaysStructure(parsed, servings)
     console.log('[Groq] ✅ Success —', result.days.length, 'days')
     return result
   } catch (err) {
@@ -444,7 +454,7 @@ function filterItemsByDiet(items: string[], diet: DietType): string[] {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 export async function generateMealPlan(params: GenerateMealPlanParams): Promise<MealPlanResult> {
-  const { items, diet, sourceText, days, onStep } = params
+  const { items, diet, sourceText, days, servings = 1, onStep } = params
 
   console.log('[Generator] Starting generation — items:', items.length, 'diet:', diet, 'days:', days)
 
@@ -465,14 +475,14 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
 
   onStep?.(0) // Step 0 — Building meal combinations
 
-  const prompt = buildPrompt(effectiveItems, diet, effectiveDays)
+  const prompt = buildPrompt(effectiveItems, diet, effectiveDays, servings)
 
   let result: { totalDays: number; days: DayMeals[] } | null = null
   let fromPipeline = false
 
-  const pipelinePlan = await callPipeline(effectiveItems, diet, effectiveDays)
+  const pipelinePlan = await callPipeline(effectiveItems, diet, effectiveDays, servings)
   if (pipelinePlan) {
-    const coercedPipeline = coerceDaysStructure(pipelinePlan)
+    const coercedPipeline = coerceDaysStructure(pipelinePlan, servings)
     if (coercedPipeline.days.length) {
       result = coercedPipeline
       fromPipeline = true
@@ -484,17 +494,17 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
   if (!result || !result.days.length) {
     console.log('[Generator] Pipeline unusable, trying legacy chain')
     // Try Claude first, then Gemini, then Groq (last resort)
-    result = await callClaude(prompt, effectiveDays)
+    result = await callClaude(prompt, effectiveDays, servings)
 
     if (!result || !result.days.length) {
       console.log('[Generator] 🔄 Claude returned no result — trying Gemini')
       onStep?.(1) // Gemini fallback kicking in — advance bar
-      result = await callGemini(prompt, effectiveDays)
+      result = await callGemini(prompt, effectiveDays, servings)
 
       if (!result || !result.days.length) {
         console.log('[Generator] 🔄 Gemini returned no result — triggering Groq fallback')
         onStep?.(1) // Groq fallback kicking in — advance bar
-        result = await callGroq(prompt)
+        result = await callGroq(prompt, servings)
       } else {
         console.log('[Generator] ✅ Gemini succeeded')
       }
@@ -518,7 +528,7 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
   } else if (!isValid) {
     // Try once more with Gemini (it can complete large plans — Groq's 6144 cap cannot)
     console.warn('[Generator] Plan failed validation — retrying with Gemini...')
-    const retryResult = await callGemini(prompt, effectiveDays)
+    const retryResult = await callGemini(prompt, effectiveDays, servings)
     if (retryResult && retryResult.days.length) {
       result = retryResult
     }

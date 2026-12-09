@@ -75,5 +75,12 @@
     "items": ["Plantains", "Eggs", "Bread", "Maggi", "Curry", "Thyme", "Dried fish", "Carrots", "Green beans", "Tomato paste", "Spaghetti", "Rice", "Beans", "Egusi", "Bitterleaf", "Waterleaf", "Okro", "Coconut", "Watermelon", "Shombo", "Yellow pepper", "Red pepper", "Green pepper", "Cucumber", "Cabbage", "Palm oil", "Groundnut oil", "Banana", "Seasoning packets", "Chicken", "Meat", "Onions", "Indomie", "Garri", "Plantain flour", "Sugar", "Milk", "Yam", "Sweet potatoes", "Irish potatoes"],
     "diet": "Balanced",
     "days": 5
+  },
+  {
+    "id": "r12",
+    "label": "Tiny list with quantities",
+    "items": ["Eggs (12)", "Canned tuna (2 cans)", "White rice (1 kg)", "Frozen peas (500 g)", "Carrots (1 kg)", "Onions (3)", "Canned tomatoes (2 cans)", "Cheddar cheese (200 g)"],
+    "diet": "Balanced",
+    "days": 5
   }
 ]
