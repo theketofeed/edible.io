@@ -94,6 +94,22 @@ const imageLimiter = rateLimit({
   message: { error: 'Image rate limit reached. Please wait a moment.' }
 })
 
+const PLAN_PROGRESS_TTL_MS = 5 * 60 * 1000
+const PLAN_PROGRESS_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const planProgress = new Map()
+
+function prunePlanProgress(now = Date.now()) {
+	for (const [id, progress] of planProgress) {
+		if (progress.expiresAt <= now) planProgress.delete(id)
+	}
+}
+
+function setPlanProgressStage(id, stage) {
+	if (!id) return
+	const progress = planProgress.get(id)
+	if (progress) progress.stage = stage
+}
+
 // ─── CORS allow-list ───────────────────────────────────────────────────────
 // Every browser origin allowed to call this API. The preflight (OPTIONS)
 // carries the frontend's `Origin` header, and the browser compares it against
@@ -191,7 +207,29 @@ function requireWebhookSecret(req, res, next) {
 }
 
 // 3-step plan pipeline proxy. Behind the same meal-plan limiter as /api/claude.
+app.get('/api/plan/progress/:id', (req, res) => {
+	if (!PLAN_PROGRESS_ID_PATTERN.test(req.params.id)) {
+		return res.status(400).json({ error: 'Invalid progress id' })
+	}
+
+	prunePlanProgress()
+	const progress = planProgress.get(req.params.id)
+	if (!progress) return res.status(404).json({ error: 'Progress not found' })
+
+	res.setHeader('Cache-Control', 'no-store')
+	return res.json({ stage: progress.stage })
+})
+
 app.post('/api/plan', planLimiter, async (req, res) => {
+	const progressId = req.body?.progressId
+	if (progressId !== undefined && (typeof progressId !== 'string' || !PLAN_PROGRESS_ID_PATTERN.test(progressId))) {
+		return res.status(400).json({ error: 'Invalid progress id' })
+	}
+	prunePlanProgress()
+	if (progressId) {
+		planProgress.set(progressId, { stage: 'meals', expiresAt: Date.now() + PLAN_PROGRESS_TTL_MS })
+	}
+
 	if (process.env.PLAN_PIPELINE_ENABLED !== 'true') {
 		return res.status(404).json({ error: 'pipeline_disabled' })
 	}
@@ -235,6 +273,9 @@ app.post('/api/plan', planLimiter, async (req, res) => {
 			servings: validated.servings,
 			apiKey,
 			signal: controller.signal,
+			onStepStart: ({ step }) => {
+				if (step === 3) setPlanProgressStage(progressId, 'recipes')
+			},
 		})
 		if (!res.writableEnded && !res.destroyed) res.end(JSON.stringify(plan))
 	} catch (err) {

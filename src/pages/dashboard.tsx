@@ -1562,6 +1562,10 @@ interface GenerateProps {
   isLoading: boolean
   isParsing: boolean
   loadingStep: number
+  progressId?: string
+  planReady: boolean
+  generationComplete: boolean
+  onGameOpenChange: (open: boolean) => void
   error: string | null
   aiUnavailable: boolean
   canGenerateMore: boolean
@@ -1577,7 +1581,7 @@ interface GenerateProps {
 
 function Generate({
   diet, onDietChange, servings, onServingsChange, groceryItems, onItemsDetected, onItemError, onRemoveItem,
-  isLoading, isParsing, loadingStep, error, aiUnavailable, canGenerateMore,
+  isLoading, isParsing, loadingStep, progressId, planReady, generationComplete, onGameOpenChange, error, aiUnavailable, canGenerateMore,
   result, onGenerate, onReset, onDownload, setAuthOpen, showToast,
   onUpgradeRequired, resultRef
 }: GenerateProps) {
@@ -1624,7 +1628,15 @@ function Generate({
         <div className="dashboard-generate-loading-panel" role="status" aria-live="polite" style={{
           background: C.white, borderRadius: 20, border: `1px solid ${C.cardBdr}`, overflow: "hidden"
         }}>
-          <Loading step={loadingStep} compact />
+          <Loading
+            step={loadingStep}
+            compact
+            progressId={progressId}
+            allowPlayWhileWaiting
+            planReady={planReady}
+            generationComplete={generationComplete}
+            onGameOpenChange={onGameOpenChange}
+          />
         </div>
       ) : (
         <>

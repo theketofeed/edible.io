@@ -10,6 +10,8 @@ export const Events = {
   PLAN_SAVED: 'plan_saved',
   PLAN_SWITCHED: 'plan_switched',
   PLAN_DELETED: 'plan_deleted',
+  CATCHING_GAME_STARTED: 'catching_game_started',
+  CATCHING_GAME_OVER: 'catching_game_over',
 
   // Auth & Conversion
   AUTH_MODAL_OPENED: 'auth_modal_opened',

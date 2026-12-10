@@ -420,7 +420,7 @@ export function shapeStep3Days(parsed, part, meals, servings) {
   return shapedDays
 }
 
-export async function runPlanPipeline({ items, diet, days, servings = 1, apiKey, signal, onStepResult }) {
+export async function runPlanPipeline({ items, diet, days, servings = 1, apiKey, signal, onStepResult, onStepStart }) {
   const step1Result = await runStep({
     step: 1,
     model: CONCEPT_MODEL,
@@ -455,6 +455,7 @@ export async function runPlanPipeline({ items, diet, days, servings = 1, apiKey,
   const mealList = validation.meals
 
   const parts = getStep3SplitPlan(validation.days)
+  onStepStart?.({ step: 3 })
   const step3Promises = parts.map((part) => {
     const partMeals = mealList.filter((meal) => meal.day >= part.startDay && meal.day <= part.endDay)
     return runStep({

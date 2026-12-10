@@ -4,6 +4,7 @@ import type { DietType, GenerateMealPlanParams, MealPlanResult, DayMeals, Meal, 
 import { extractGroceryItems, cleanGroceryList } from '../utils/grocery'
 import { TIMEOUTS, claudePlanConfig, PIPELINE_FRONTEND_MS } from '../../shared/timeouts.mjs'
 import { cleanMealTitle } from './mealTitle'
+import { SAMPLE_PLAN } from '../utils/samplePlan'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -323,7 +324,7 @@ async function callClaude(prompt: string, days: number, servings: number): Promi
   }
 }
 
-async function callPipeline(items: string[], diet: DietType, days: number, servings: number): Promise<{ totalDays: number; days: DayMeals[] } | null> {
+async function callPipeline(items: string[], diet: DietType, days: number, servings: number, progressId?: string): Promise<{ totalDays: number; days: DayMeals[] } | null> {
   console.log(`[Pipeline] Calling backend pipeline with ${items.length} items for ${days} days`)
   const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
@@ -331,7 +332,7 @@ async function callPipeline(items: string[], diet: DietType, days: number, servi
     const response = await fetch(`${backendUrl}/api/plan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, diet, days, servings }),
+      body: JSON.stringify({ items, diet, days, servings, progressId }),
       signal: AbortSignal.timeout(PIPELINE_FRONTEND_MS),
     })
 
@@ -454,12 +455,38 @@ function filterItemsByDiet(items: string[], diet: DietType): string[] {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 export async function generateMealPlan(params: GenerateMealPlanParams): Promise<MealPlanResult> {
-  const { items, diet, sourceText, days, servings = 1, onStep } = params
+  const { items, diet, sourceText, days, servings = 1, progressId, onStep } = params
 
   console.log('[Generator] Starting generation — items:', items.length, 'diet:', diet, 'days:', days)
 
   if (!items.length) {
     throw new Error('No grocery items found. Try a clearer photo.')
+  }
+
+  if (import.meta.env.DEV) {
+    const mockPlan = new URLSearchParams(window.location.search).get('mockPlan')
+    if (mockPlan === '40' || mockPlan === 'fail' || mockPlan === '2') {
+      const delaySeconds = mockPlan === '40' ? 40 : mockPlan === '2' ? 2 : 10
+      const firstHalfSeconds = Math.floor(delaySeconds / 2)
+      onStep?.(0)
+      await new Promise(resolve => window.setTimeout(resolve, firstHalfSeconds * 1000))
+      onStep?.(1)
+      await new Promise(resolve => window.setTimeout(resolve, (delaySeconds - firstHalfSeconds) * 1000))
+      if (mockPlan === 'fail') {
+        throw new Error('Mock meal plan generation failed.')
+      }
+
+      const mockedPlan: MealPlanResult = {
+        ...SAMPLE_PLAN,
+        sourceItems: items,
+        sourceText,
+        diet,
+        totalDays: 2,
+        days: SAMPLE_PLAN.days.slice(0, 2),
+      }
+      track(Events.PLAN_GENERATED_SUCCESS, { diet, duration: mockedPlan.totalDays, source: 'mock' })
+      return mockedPlan
+    }
   }
 
   // Clean and filter items
@@ -480,7 +507,7 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
   let result: { totalDays: number; days: DayMeals[] } | null = null
   let fromPipeline = false
 
-  const pipelinePlan = await callPipeline(effectiveItems, diet, effectiveDays, servings)
+  const pipelinePlan = await callPipeline(effectiveItems, diet, effectiveDays, servings, progressId)
   if (pipelinePlan) {
     const coercedPipeline = coerceDaysStructure(pipelinePlan, servings)
     if (coercedPipeline.days.length) {
@@ -494,6 +521,7 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
   if (!result || !result.days.length) {
     console.log('[Generator] Pipeline unusable, trying legacy chain')
     // Try Claude first, then Gemini, then Groq (last resort)
+    onStep?.(1)
     result = await callClaude(prompt, effectiveDays, servings)
 
     if (!result || !result.days.length) {
@@ -534,10 +562,6 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
     }
     // If still invalid, continue anyway — better than nothing
   }
-
-  onStep?.(2) // Step 2 — Finalising
-
-
 
   console.log('[Generator] ✅ Done —', result.days.length, 'days generated')
 

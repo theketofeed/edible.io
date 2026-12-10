@@ -1,43 +1,155 @@
-import { memo, useEffect, useState, useRef } from 'react'
-import { ChefHat, FileText, CheckCircle } from 'lucide-react'
+import { lazy, memo, Suspense, useEffect, useState, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { Events, track } from '../lib/analytics'
+
+const CatchingGame = lazy(() => import('./CatchingGame'))
+
+const ART_IMAGES = [
+  '/game/pan-empty.webp',
+  '/game/pan-front.webp',
+  '/game/broccoli.webp',
+  '/game/carrot.webp',
+  '/game/tomato.webp',
+  '/game/egg.webp',
+  '/game/cheese.webp',
+]
 
 const STEPS = [
   {
-    icon: ChefHat,
     label: 'Meals',
-    message: 'Building your meals…',
-    pct: 20,
+    message: 'Building your meals...',
+    pct: 35,
   },
   {
-    icon: FileText,
     label: 'Recipes',
-    message: 'Writing recipes…',
-    pct: 65,
+    message: 'Writing your recipes...',
+    pct: 72,
   },
   {
-    icon: CheckCircle,
     label: 'Done',
-    message: 'Finalising plan…',
-    pct: 92,
+    message: 'Your plan is ready',
+    pct: 100,
   },
 ]
 
-const Loading = memo(function Loading({ step, compact = false }: { step?: number; compact?: boolean }) {
+const Loading = memo(function Loading({
+  step,
+  compact = false,
+  progressId,
+  allowPlayWhileWaiting = false,
+  planReady = false,
+  generationComplete = false,
+  onGameOpenChange,
+}: {
+  step?: number
+  compact?: boolean
+  progressId?: string
+  allowPlayWhileWaiting?: boolean
+  planReady?: boolean
+  generationComplete?: boolean
+  onGameOpenChange?: (open: boolean) => void
+}) {
   const [msgVisible, setMsgVisible] = useState(true)
   const [displayPct, setDisplayPct] = useState(STEPS[0].pct)
+  const [progressStep, setProgressStep] = useState(0)
+  const [gameOpen, setGameOpen] = useState(false)
+  const [promptVisible, setPromptVisible] = useState(false)
+  const [showPlayLink, setShowPlayLink] = useState(false)
   const prevStepRef = useRef<number>(step ?? 0)
   const creepRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const promptPlayButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!progressId) {
+      setProgressStep(0)
+      return
+    }
+    if (generationComplete) return
+
+    const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
+    const controller = new AbortController()
+    let active = true
+    let timer: number
+    const poll = async () => {
+      try {
+        const response = await fetch(`${backendUrl}/api/plan/progress/${encodeURIComponent(progressId)}`, {
+          signal: controller.signal,
+        })
+        if (response.ok) {
+          const result: unknown = await response.json()
+          if (typeof result === 'object' && result !== null && 'stage' in result && result.stage === 'recipes') {
+            setProgressStep(previous => Math.max(previous, 1))
+          }
+        }
+      } catch {
+        // Progress reporting is best-effort and must not affect generation.
+      } finally {
+        if (active) timer = window.setTimeout(poll, 3000)
+      }
+    }
+
+    setProgressStep(0)
+    timer = window.setTimeout(poll, 3000)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [generationComplete, progressId])
+
+  useEffect(() => {
+    const images = ART_IMAGES.map(() => new Image())
+    images.forEach((image, index) => {
+      image.src = ART_IMAGES[index]
+    })
+  }, [])
 
   useEffect(() => {
     if (!compact && containerRef.current) {
-      containerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      containerRef.current.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
     }
   }, [compact])
 
-  const activeStep = Math.min(step ?? 0, STEPS.length - 1)
+  useEffect(() => {
+    if (!allowPlayWhileWaiting || planReady || generationComplete) return
+    const timer = window.setTimeout(() => setPromptVisible(true), 3000)
+    return () => window.clearTimeout(timer)
+  }, [allowPlayWhileWaiting, generationComplete, planReady])
+
+  useEffect(() => {
+    if (planReady || generationComplete) setPromptVisible(false)
+  }, [generationComplete, planReady])
+
+  useEffect(() => {
+    if (!promptVisible) return
+    promptPlayButtonRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setPromptVisible(false)
+      setShowPlayLink(true)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [promptVisible])
+
+  const activeStep = Math.min(Math.max(step ?? 0, progressStep), STEPS.length - 1)
   const current = STEPS[activeStep]
-  const MainIcon = current.icon
+  const artSize = compact ? 154 : 230
+  const openGame = () => {
+    setPromptVisible(false)
+    setShowPlayLink(true)
+    setGameOpen(true)
+    onGameOpenChange?.(true)
+    track(Events.CATCHING_GAME_STARTED)
+  }
+  const closeGame = () => {
+    setGameOpen(false)
+    if (!planReady) setShowPlayLink(true)
+    onGameOpenChange?.(false)
+  }
 
   // Fade message on step change
   useEffect(() => {
@@ -82,105 +194,174 @@ const Loading = memo(function Loading({ step, compact = false }: { step?: number
     <div
       ref={containerRef}
       className={`flex flex-col items-center justify-center ${compact ? 'h-full min-h-0 px-3' : 'min-h-[80vh] px-4'}`}
+      style={!compact ? { background: '#faf7ff' } : undefined}
     >
       <style>{`
-        @keyframes bowlFloat {
-          0%, 100% { transform: translateY(0px) rotate(-1deg); }
-          50% { transform: translateY(-10px) rotate(1deg); }
+        @keyframes loader-toss {
+          0%, 12% { transform: translateY(0) rotate(0); animation-timing-function: cubic-bezier(.2,.7,.4,1); }
+          48% { transform: translateY(var(--toss-height)) rotate(calc(var(--toss-rotation) / 2)); animation-timing-function: cubic-bezier(.6,0,.8,.3); }
+          84%, 100% { transform: translateY(0) rotate(var(--toss-rotation)); }
         }
-        @keyframes ripple {
-          0% { transform: scale(0.8); opacity: 0.4; }
-          100% { transform: scale(1.6); opacity: 0; }
+        @keyframes loader-pan {
+          0% { transform: none; }
+          8% { transform: translateY(7px) rotate(4deg); }
+          17% { transform: translateY(-12px) rotate(-9deg); }
+          34%, 78% { transform: none; }
+          86% { transform: translateY(5px); }
+          94%, 100% { transform: none; }
         }
-        @keyframes iconFade {
-          from { opacity: 0; transform: scale(0.85); }
-          to { opacity: 1; transform: scale(1); }
+        @keyframes loader-write {
+          0% { stroke-dashoffset: 1; }
+          14%, 88% { stroke-dashoffset: 0; opacity: 1; }
+          96%, 100% { stroke-dashoffset: 0; opacity: 0; }
         }
-        .bowl-float { animation: bowlFloat 2.5s ease-in-out infinite; }
-        .ripple-1 { animation: ripple 2s ease-out infinite; }
-        .ripple-2 { animation: ripple 2s ease-out infinite 0.7s; }
-        .icon-fade { animation: iconFade 0.35s ease forwards; }
+        @keyframes loader-draw { to { stroke-dashoffset: 0; } }
+        @keyframes loader-pop { to { transform: scale(1); } }
+        .loader-art { position: absolute; inset: 0; margin: auto; opacity: 0; transform: scale(.92); transition: opacity .45s, transform .45s; overflow: visible; }
+        .loader-art.is-active { opacity: 1; transform: none; }
+        .loader-pan { transform-origin: 205px 120px; }
+        .loader-art--meals.is-active .loader-pan { animation: loader-pan 1.5s infinite; }
+        .loader-art--meals.is-active .loader-food { animation: loader-toss 1.5s infinite; }
+        .loader-art--recipes .loader-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+        .loader-art--recipes.is-active .loader-line { animation: loader-write 4.2s infinite linear; }
+        .loader-art--done .loader-ring, .loader-art--done .loader-tick { stroke-dasharray: 1; stroke-dashoffset: 1; }
+        .loader-art--done .loader-fill { transform: scale(0); transform-origin: 115px 115px; }
+        .loader-art--done.is-active .loader-ring { animation: loader-draw .7s ease-out forwards; }
+        .loader-art--done.is-active .loader-fill { animation: loader-pop .5s .6s cubic-bezier(.3,1.6,.5,1) forwards; }
+        .loader-art--done.is-active .loader-tick { animation: loader-draw .45s .95s ease-out forwards; }
         .progress-fill { transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+        @media (prefers-reduced-motion: reduce) {
+          .loader-art, .progress-fill, .loader-message { transition: none; }
+          .loader-art--meals.is-active .loader-pan, .loader-food,
+          .loader-art--recipes.is-active .loader-line,
+          .loader-art--done.is-active .loader-ring,
+          .loader-art--done.is-active .loader-fill,
+          .loader-art--done.is-active .loader-tick { animation: none; }
+          .loader-art--recipes.is-active .loader-line { stroke-dashoffset: 0; opacity: 1; }
+          .loader-art--done .loader-ring, .loader-art--done .loader-tick { stroke-dashoffset: 0; }
+          .loader-art--done .loader-fill { transform: scale(1); }
+        }
       `}</style>
 
-      <div className={`relative flex flex-col items-center w-full h-full mx-auto ${compact ? 'justify-center gap-4 px-4 py-4 bg-transparent border-0 shadow-none' : 'bg-white/70 backdrop-blur-2xl border border-white shadow-[0_32px_128px_rgba(0,0,0,0.08)] rounded-[28px] md:rounded-[52px] p-6 sm:p-10 md:p-16 gap-8 max-w-[90vw] sm:max-w-sm'}`}>
+      <div className={`relative flex flex-col items-center w-full h-full mx-auto ${compact ? 'justify-center gap-5 px-4 py-3 bg-transparent border-0 shadow-none' : 'bg-white rounded-[32px] shadow-[0_20px_60px_rgba(107,33,168,0.10)] p-6 sm:p-8 gap-5 max-w-[90vw] sm:max-w-sm'}`}>
 
-        {/* Animated icon: changes with step */}
-        <div className="relative flex items-center justify-center" style={{ width: compact ? 88 : 140, height: compact ? 88 : 140 }}>
-          <div className="ripple-1 absolute w-32 h-32 rounded-full border-2 border-purple-200" />
-          <div className="ripple-2 absolute w-32 h-32 rounded-full border-2 border-purple-100" />
-          <div
-            key={activeStep}
-            className={`bowl-float icon-fade relative z-10 rounded-full bg-gradient-to-br from-purple-500 to-purple-600 shadow-2xl shadow-purple-500/30 flex items-center justify-center ${compact ? 'w-14 h-14' : 'w-20 h-20'}`}
-          >
-            <MainIcon className={`${compact ? 'w-7 h-7' : 'w-10 h-10'} text-white`} strokeWidth={1.5} />
-          </div>
+        <div className="relative shrink-0" style={{ width: artSize, height: artSize }} aria-hidden="true">
+          <svg className={`loader-art loader-art--meals${activeStep === 0 ? ' is-active' : ''}`} viewBox="0 0 230 230" width={artSize} height={artSize}>
+            <g className="loader-pan"><image href="/game/pan-empty.webp" x="5" y="117.1" width="220" height="104.9" /></g>
+            <g transform="translate(41.8 173.2)"><g className="loader-food" style={{ '--toss-rotation': '-300deg', '--toss-height': '-92px' } as React.CSSProperties}><image href="/game/broccoli.webp" x="-23" y="-23" width="46" height="46" /></g></g>
+            <g transform="translate(71.8 169.3)"><g className="loader-food" style={{ '--toss-rotation': '340deg', '--toss-height': '-120px', animationDelay: '.06s' } as React.CSSProperties}><image href="/game/carrot.webp" x="-23" y="-23" width="46" height="46" /></g></g>
+            <g transform="translate(123.8 178)"><g className="loader-food" style={{ '--toss-rotation': '-360deg', '--toss-height': '-88px', animationDelay: '.12s' } as React.CSSProperties}><image href="/game/tomato.webp" x="-23" y="-23" width="46" height="46" /></g></g>
+            <g transform="translate(65.4 182.7)"><g className="loader-food" style={{ '--toss-rotation': '300deg', '--toss-height': '-70px', animationDelay: '.16s' } as React.CSSProperties}><image href="/game/egg.webp" x="-23" y="-23" width="46" height="46" /></g></g>
+            <g transform="translate(100.2 179.5)"><g className="loader-food" style={{ '--toss-rotation': '-320deg', '--toss-height': '-108px', animationDelay: '.09s' } as React.CSSProperties}><image href="/game/cheese.webp" x="-23" y="-23" width="46" height="46" /></g></g>
+            <g className="loader-pan"><image href="/game/pan-front.webp" x="5" y="117.1" width="220" height="104.9" /></g>
+          </svg>
+          <svg className={`loader-art loader-art--recipes${activeStep === 1 ? ' is-active' : ''}`} viewBox="0 0 230 230" width={artSize} height={artSize}>
+            <path d="M74 20H137L184 70V186Q184 210 160 210H74Q50 210 50 186V44Q50 20 74 20Z" fill="#fff" stroke="#17121c" strokeWidth="8" strokeLinejoin="round" />
+            <path d="M172 76V188Q172 199 160 199H76Q100 188 156 186Q168 182 172 76Z" fill="#f1e6ff" />
+            <path d="M137 20V48Q139 69 162 70H184Z" fill="#c084fc" stroke="#17121c" strokeWidth="8" strokeLinejoin="round" />
+            <g fill="none" strokeLinecap="round" strokeWidth="10">
+              <path className="loader-line" pathLength="1" d="M76 64H112" stroke="#9333ea" />
+              <path className="loader-line" pathLength="1" d="M76 96H156" stroke="#a855f7" style={{ animationDelay: '.55s' }} />
+              <path className="loader-line" pathLength="1" d="M76 122H156" stroke="#a855f7" style={{ animationDelay: '1.1s' }} />
+              <path className="loader-line" pathLength="1" d="M76 148H156" stroke="#a855f7" style={{ animationDelay: '1.65s' }} />
+              <path className="loader-line" pathLength="1" d="M76 174H128" stroke="#a855f7" style={{ animationDelay: '2.2s' }} />
+            </g>
+          </svg>
+          <svg className={`loader-art loader-art--done${activeStep === 2 ? ' is-active' : ''}`} viewBox="0 0 230 230" width={artSize} height={artSize}>
+            <circle className="loader-fill" cx="115" cy="115" r="72" fill="#22c55e" />
+            <circle className="loader-ring" pathLength="1" cx="115" cy="115" r="72" fill="none" stroke="#16a34a" strokeWidth="9" strokeLinecap="round" transform="rotate(-90 115 115)" />
+            <path className="loader-tick" pathLength="1" d="M82 118L106 142L150 93" fill="none" stroke="#fff" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </div>
 
         {/* Title + step message */}
         <div className="text-center space-y-2.5 w-full">
-          <h3 className={`${compact ? 'text-base' : 'text-xl md:text-2xl'} font-black text-gray-900 tracking-tight leading-tight`}>
-            Generating your <br /> meal plan
+          <h3 className="text-xl md:text-[25px] font-bold text-gray-900 tracking-tight leading-tight">
+            Generating your meal plan
           </h3>
           <p
-            className={`${compact ? 'text-xs' : 'text-sm'} text-gray-400 font-semibold h-5 transition-all duration-300`}
+            className="loader-message text-sm text-gray-400 font-semibold h-5 transition-all duration-300"
             style={{
               opacity: msgVisible ? 1 : 0,
               transform: msgVisible ? 'translateY(0)' : 'translateY(4px)',
             }}
           >
-{current.message}
+            {current.message}
 			</p>
-			<p className={`${compact ? 'block text-[11px] leading-relaxed' : 'block text-xs'} text-gray-400/70 font-medium mt-1`}>
+			<p className="block text-sm text-gray-400/70 font-medium mt-1">
 				Hang tight. This can take a minute. Your meal plan will be ready soon.
 			</p>
         </div>
 
         {/* Progress bar: creeps forward in real time */}
-        <div className="w-full bg-purple-100 rounded-full h-1.5 overflow-hidden">
+        <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
           <div
             className="progress-fill h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-600"
             style={{ width: `${displayPct}%` }}
           />
         </div>
 
-        {/* Step dots */}
-        <div className="flex justify-between w-full px-1">
-          {STEPS.map((s, idx) => {
-            const StepIcon = s.icon
-            const isDone = idx < activeStep
-            const isActive = idx === activeStep
-            return (
-              <div key={idx} className="flex flex-col items-center gap-1.5">
-                <div
-                  className={`w-9 h-9 rounded-full flex items-center justify-center border transition-all duration-400 ${
-                    isDone
-                      ? 'bg-green-50 border-green-300'
-                      : isActive
-                      ? 'bg-purple-50 border-purple-300'
-                      : 'bg-gray-50 border-gray-200 opacity-40'
-                  }`}
-                >
-                  <StepIcon
-                    className={`w-4 h-4 transition-colors duration-400 ${
-                      isDone ? 'text-green-600' : isActive ? 'text-purple-600' : 'text-gray-400'
-                    }`}
-                    strokeWidth={1.8}
-                  />
-                </div>
-                <span
-                  className={`text-[10px] font-medium transition-colors duration-400 ${
-                    isActive ? 'text-gray-700' : 'text-gray-400'
-                  }`}
-                >
-                  {s.label}
-                </span>
-              </div>
-            )
-          })}
-        </div>
+        {allowPlayWhileWaiting && showPlayLink && !planReady && !generationComplete && (
+          <button
+            type="button"
+            onClick={openGame}
+            className="text-xs font-semibold text-purple-700 underline-offset-4 transition-colors hover:text-purple-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"
+          >
+            Play game
+          </button>
+        )}
 
       </div>
+      {promptVisible && allowPlayWhileWaiting && !planReady && !generationComplete && createPortal(
+        <div className="fixed inset-0 z-[2147483001] grid place-items-center overflow-y-auto bg-purple-950/30 p-5 backdrop-blur-md" role="presentation">
+          <style>{`
+            @keyframes play-waiting-pop {
+              from { opacity: 0; transform: translateY(14px) scale(0.94); }
+              to { opacity: 1; transform: translateY(0) scale(1); }
+            }
+            .play-waiting-card { animation: play-waiting-pop 420ms cubic-bezier(0.2, 1.35, 0.35, 1) both; }
+            @media (prefers-reduced-motion: reduce) {
+              .play-waiting-card { animation: none; }
+              .play-waiting-button { transition: none; }
+            }
+          `}</style>
+          <section
+            className="play-waiting-card w-full max-w-[420px] rounded-[32px] border border-white/80 bg-white/90 px-6 py-8 text-center shadow-[0_24px_80px_rgba(45,29,61,0.2)] sm:px-[30px] sm:py-9"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="play-waiting-title"
+          >
+            <img className="mx-auto mb-4 h-auto w-44 max-w-full object-contain" src="/game/basket.webp" alt="" aria-hidden="true" />
+            <h2 id="play-waiting-title" className="text-2xl font-bold tracking-tight text-[#261b30]">Play while you wait?</h2>
+            <p className="mb-6 mt-3 text-[15px] leading-relaxed text-[#746a7d]">Catch some groceries while we cook up your plan.</p>
+            <button
+              ref={promptPlayButtonRef}
+              className="play-waiting-button mb-3 min-h-[52px] w-full rounded-[17px] bg-purple-700 px-5 py-3 text-[15px] font-bold text-white shadow-[0_9px_24px_rgba(126,34,206,0.22)] transition-transform hover:bg-purple-800 active:scale-[0.975] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"
+              type="button"
+              onClick={openGame}
+            >
+              Play
+            </button>
+            <button
+              className="play-waiting-button min-h-11 w-full rounded-[17px] px-5 py-2 text-sm font-semibold text-purple-800 transition-transform hover:bg-purple-50 active:scale-[0.975] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"
+              type="button"
+              onClick={() => {
+                setPromptVisible(false)
+                setShowPlayLink(true)
+              }}
+            >
+              No thanks
+            </button>
+          </section>
+        </div>,
+        document.body
+      )}
+      {gameOpen && createPortal(
+        <Suspense fallback={<div className="fixed inset-0 z-[2147483000] grid place-items-center bg-white text-sm font-semibold text-purple-700">Loading game…</div>}>
+          <CatchingGame planReady={planReady} onClose={closeGame} />
+        </Suspense>,
+        document.body
+      )}
     </div>
   )
 })

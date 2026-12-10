@@ -145,6 +145,13 @@ async function fetchImageFromBackend(mealTitle: string): Promise<{ imageUrl: str
 export async function fetchMealImage(mealTitle: string): Promise<string | null> {
   if (!mealTitle?.trim()) return null
 
+  if (
+    import.meta.env.DEV
+    && ['40', 'fail'].includes(new URLSearchParams(window.location.search).get('mockPlan') ?? '')
+  ) {
+    return null
+  }
+
   const key = titleToKey(mealTitle)
 
   // 1. Session cache — zero latency

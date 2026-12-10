@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { track, Events } from './lib/analytics'
 import { ArrowUp, AlertCircle, ArrowLeft, Lock, ArrowUpRight } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -106,6 +106,12 @@ function MainContent() {
 	const [sourceText, setSourceText] = useState('')
 	const [isLoading, setIsLoading] = useState(false)
 	const [loadingStep, setLoadingStep] = useState(0)
+	const [progressId, setProgressId] = useState<string | undefined>()
+	const [planReadyForGame, setPlanReadyForGame] = useState(false)
+	const [generationComplete, setGenerationComplete] = useState(false)
+	const gameOpenRef = useRef(false)
+	const planReadyRef = useRef(false)
+	const loadingReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [aiUnavailable, setAiUnavailable] = useState(false)
 	const [result, setResult] = useState<MealPlanResult | null>(null)
@@ -181,6 +187,19 @@ function MainContent() {
 		setIsParsing(true)
 
 		try {
+			const mockPlan = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('mockPlan') : null
+			if (mockPlan === '40' || mockPlan === 'fail' || mockPlan === '2') {
+				setParsedItems(items.map((item, i) => ({
+					id: `mock-${i}`,
+					original: item,
+					name: item,
+					quantity: '1',
+					category: 'Uncategorized',
+					confidence: 100
+				})))
+				return
+			}
+
 			const parsed = await parseReceiptWithGemini(rawText)
 			if (parsed.length > 0) {
 				setParsedItems(parsed)
@@ -236,7 +255,19 @@ function MainContent() {
 		setError(null)
 		setAiUnavailable(false)
 		setLoadingStep(0)
+		const mockPlan = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('mockPlan') : null
+		const nextProgressId = mockPlan === '40' || mockPlan === 'fail' || mockPlan === '2'
+			? undefined
+			: window.crypto.randomUUID()
+		setProgressId(nextProgressId)
+		if (loadingReturnTimerRef.current) clearTimeout(loadingReturnTimerRef.current)
+		loadingReturnTimerRef.current = null
+		gameOpenRef.current = false
+		planReadyRef.current = false
+		setPlanReadyForGame(false)
+		setGenerationComplete(false)
 		setIsLoading(true)
+		let keepLoadingForGame = false
 
 		try {
 			const plan = await generateMealPlan({
@@ -245,8 +276,11 @@ function MainContent() {
 				sourceText,
 				days: daysOverride ?? effectivePlanDays,
 				servings,
-				onStep: (step) => setLoadingStep(step),
+				progressId: nextProgressId,
+				onStep: (step) => setLoadingStep(current => Math.max(current, step)),
 			})
+			setLoadingStep(current => Math.max(current, 2))
+			setGenerationComplete(true)
 
 			// Let the "Done" step show for 2.5s before transitioning to results
 			await new Promise(resolve => setTimeout(resolve, 2500))
@@ -266,7 +300,16 @@ function MainContent() {
 			} else {
 				showToast('success', 'Your meal plan is ready!')
 			}
+			if (gameOpenRef.current) {
+				keepLoadingForGame = true
+				planReadyRef.current = true
+				setPlanReadyForGame(true)
+			}
 		} catch (e: any) {
+			setGenerationComplete(true)
+			gameOpenRef.current = false
+			planReadyRef.current = false
+			setPlanReadyForGame(false)
 			if (e?.message === 'AI_UNAVAILABLE') {
 				setAiUnavailable(true)
 				setError(null)
@@ -275,9 +318,21 @@ function MainContent() {
 				showToast('error', e?.message || 'Failed to generate meal plan.')
 			}
 		} finally {
-			setIsLoading(false)
+			if (!keepLoadingForGame) setIsLoading(false)
 		}
 	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, checkGenerationLimit, incrementGenerationCount])
+
+	const handleGameOpenChange = useCallback((open: boolean) => {
+		gameOpenRef.current = open
+		if (!open && planReadyRef.current) {
+			loadingReturnTimerRef.current = setTimeout(() => {
+				planReadyRef.current = false
+				setPlanReadyForGame(false)
+				setIsLoading(false)
+				loadingReturnTimerRef.current = null
+			}, 900)
+		}
+	}, [])
 
 	const handleRegenerate = useCallback(() => {
 		if (canGenerate) void handleGenerate()
@@ -367,7 +422,14 @@ function MainContent() {
 													transition={{ duration: 0.4 }}
 													className="py-4 md:py-8"
 												>
-													<Loading step={loadingStep} />
+													<Loading
+														step={loadingStep}
+														progressId={progressId}
+														allowPlayWhileWaiting
+														planReady={planReadyForGame}
+														generationComplete={generationComplete}
+														onGameOpenChange={handleGameOpenChange}
+													/>
 												</motion.div>
 											) : !canGenerateMore ? (
 												<motion.div
@@ -574,6 +636,10 @@ function MainContent() {
 					isLoading={isLoading}
 					isParsing={isParsing}
 					loadingStep={loadingStep}
+					progressId={progressId}
+					planReady={planReadyForGame}
+					generationComplete={generationComplete}
+					onGameOpenChange={handleGameOpenChange}
 					error={error}
 					aiUnavailable={aiUnavailable}
 					canGenerateMore={canGenerateMore}
@@ -610,6 +676,19 @@ function MainContent() {
 			{showFooter && <Footer />}
 		</div>
 	)
+}
+
+function AppContent() {
+	const location = useLocation()
+	if (import.meta.env.DEV && location.pathname === '/dev/game') {
+		const DevGamePage = lazy(() => import('./pages/DevGamePage'))
+		return (
+			<Suspense fallback={null}>
+				<DevGamePage />
+			</Suspense>
+		)
+	}
+	return <MainContent />
 }
 
 function RecipeErrorFallback({ reset }: { reset: () => void }) {
@@ -724,7 +803,7 @@ export default function App() {
 	return (
 		<ErrorBoundary onError={(error) => console.error('[App] Error:', error)}>
 			<Router>
-				<MainContent />
+				<AppContent />
 			</Router>
 		</ErrorBoundary>
 	)

@@ -1,0 +1,367 @@
+.catching-game {
+	--safe-area-bottom: env(safe-area-inset-bottom, 0px);
+	position: fixed;
+	inset: 0;
+	z-index: 2147483000;
+	overflow: hidden;
+	color: #211b2a;
+	background:
+		radial-gradient(ellipse at 12% 18%, rgba(198, 160, 246, 0.17), transparent 36%),
+		radial-gradient(ellipse at 88% 76%, rgba(236, 214, 255, 0.2), transparent 38%),
+		linear-gradient(180deg, #fcfaff 0%, #fff 54%, #faf7ff 100%);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.catching-game__header {
+	position: absolute;
+	top: calc(env(safe-area-inset-top, 0px) + 30px);
+	left: max(16px, env(safe-area-inset-left, 0px));
+	right: max(16px, env(safe-area-inset-right, 0px));
+	z-index: 2;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	align-items: center;
+	min-height: 52px;
+	gap: 12px;
+}
+
+.catching-game__brand {
+	grid-column: 1;
+	grid-row: 1;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-width: 0;
+}
+
+.catching-game__logo {
+	display: grid;
+	flex: 0 0 40px;
+	width: 40px;
+	height: 40px;
+	place-items: center;
+	border-radius: 12px;
+	color: #7e22ce;
+	background: rgba(198, 160, 246, 0.2);
+}
+
+.catching-game__title {
+	min-width: 0;
+}
+
+.catching-game__title h1 {
+	margin: 0;
+	color: #281a35;
+	font-size: 19px;
+	font-weight: 750;
+	letter-spacing: -0.035em;
+	line-height: 1.15;
+}
+
+.catching-game__title p {
+	margin: 4px 0 0;
+	color: #746a7d;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.25;
+}
+
+.catching-game__stats {
+	grid-column: 2;
+	grid-row: 1;
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 12px;
+}
+
+.catching-game__score,
+.catching-game__lives,
+.catching-game__close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid rgba(255, 255, 255, 0.72);
+	background: rgba(255, 255, 255, 0.66);
+	box-shadow: 0 8px 26px rgba(49, 33, 65, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+	backdrop-filter: blur(18px) saturate(145%);
+	-webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+
+.catching-game__score {
+	gap: 9px;
+	min-height: 44px;
+	padding: 0 15px;
+	border-radius: 999px;
+	color: #746a7d;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.catching-game__score strong {
+	color: #281a35;
+	font-size: 18px;
+	font-weight: 750;
+	line-height: 1;
+}
+
+.catching-game__lives {
+	gap: 4px;
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: 999px;
+	color: #dc5d91;
+}
+
+.catching-game__lives .is-lost {
+	color: #d7d0de;
+}
+
+.catching-game__close {
+	grid-column: 3;
+	grid-row: 1;
+	justify-self: end;
+	width: 46px;
+	height: 46px;
+	padding: 0;
+	border-radius: 50%;
+	color: #51465b;
+	cursor: pointer;
+	transition: background 150ms ease, transform 150ms ease;
+}
+
+.catching-game__close:hover {
+	background: rgba(243, 232, 255, 0.9);
+}
+
+.catching-game__close:active {
+	transform: scale(0.94);
+}
+
+.catching-game__canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+	cursor: grab;
+}
+
+.catching-game__canvas:active {
+	cursor: grabbing;
+}
+
+.catching-game__instructions {
+	position: absolute;
+	bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+	left: 50%;
+	padding: 9px 15px;
+	border: 1px solid rgba(255, 255, 255, 0.72);
+	border-radius: 999px;
+	color: #655b6e;
+	background: rgba(255, 255, 255, 0.62);
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	pointer-events: none;
+	transform: translateX(-50%);
+	transition: opacity 450ms ease;
+}
+
+.catching-game__instructions.is-hidden {
+	opacity: 0;
+}
+
+.catching-game__loading {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	color: #716779;
+	font-size: 14px;
+	transform: translate(-50%, -50%);
+}
+
+.catching-game__modal-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 4;
+	display: grid;
+	place-items: center;
+	padding:
+		max(24px, env(safe-area-inset-top, 0px))
+		max(24px, env(safe-area-inset-right, 0px))
+		max(24px, env(safe-area-inset-bottom, 0px))
+		max(24px, env(safe-area-inset-left, 0px));
+	background: rgba(35, 25, 45, 0.3);
+	backdrop-filter: blur(12px) saturate(125%);
+	-webkit-backdrop-filter: blur(12px) saturate(125%);
+}
+
+.catching-game__modal {
+	width: min(100%, 420px);
+	padding: 36px 30px 30px;
+	border: 1px solid rgba(255, 255, 255, 0.82);
+	border-radius: 32px;
+	background: rgba(255, 255, 255, 0.9);
+	text-align: center;
+	box-shadow: 0 24px 80px rgba(45, 29, 61, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+	animation: catching-game-pop 420ms cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+
+.catching-game__modal-image {
+	display: block;
+	width: 132px;
+	height: 132px;
+	margin: 0 auto 15px;
+	object-fit: contain;
+}
+
+.catching-game__modal h2 {
+	margin: 0;
+	color: #261b30;
+	font-size: 24px;
+	font-weight: 750;
+	letter-spacing: -0.035em;
+	line-height: 1.2;
+}
+
+.catching-game__modal p {
+	margin: 11px 0 24px;
+	color: #746a7d;
+	font-size: 15px;
+	line-height: 1.5;
+}
+
+.catching-game__modal p strong {
+	color: #7e22ce;
+}
+
+.catching-game__primary-button {
+	width: 100%;
+	min-height: 52px;
+	padding: 13px 18px;
+	border: 0;
+	border-radius: 17px;
+	color: #fff;
+	background: #7e22ce;
+	font: 700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	cursor: pointer;
+	box-shadow: 0 9px 24px rgba(126, 34, 206, 0.22);
+	transition: background 150ms ease, transform 150ms ease;
+}
+
+.catching-game__primary-button:hover {
+	background: #6b21a8;
+}
+
+.catching-game__primary-button:active {
+	transform: scale(0.975);
+}
+
+.catching-game__primary-button:focus-visible,
+.catching-game__close:focus-visible {
+	outline: 3px solid rgba(126, 34, 206, 0.42);
+	outline-offset: 3px;
+}
+
+@keyframes catching-game-pop {
+	from {
+		opacity: 0;
+		transform: translateY(14px) scale(0.94);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@media (max-width: 420px) {
+	.catching-game__header {
+		left: max(12px, env(safe-area-inset-left, 0px));
+		right: max(12px, env(safe-area-inset-right, 0px));
+		grid-template-columns: minmax(0, 1fr) auto 40px;
+		gap: 6px;
+	}
+
+	.catching-game__brand {
+		grid-column: 1;
+		gap: 6px;
+	}
+
+	.catching-game__logo {
+		flex-basis: 30px;
+		width: 30px;
+		height: 30px;
+		border-radius: 9px;
+	}
+
+	.catching-game__logo svg {
+		width: 18px;
+		height: 18px;
+	}
+
+	.catching-game__title h1 {
+		font-size: 15px;
+		white-space: nowrap;
+	}
+
+	.catching-game__title p {
+		font-size: 11px;
+		line-height: 1.2;
+	}
+
+	.catching-game__stats {
+		grid-column: 2;
+		grid-row: 1;
+		gap: 4px;
+	}
+
+	.catching-game__score {
+		flex-direction: column;
+		gap: 1px;
+		min-height: 40px;
+		padding: 3px 7px;
+		font-size: 9px;
+		line-height: 1;
+	}
+
+	.catching-game__score strong {
+		font-size: 14px;
+	}
+
+	.catching-game__lives {
+		gap: 1px;
+		min-height: 40px;
+		padding: 0 5px;
+	}
+
+	.catching-game__lives svg {
+		width: 13px;
+		height: 13px;
+	}
+
+	.catching-game__close {
+		width: 40px;
+		height: 40px;
+		grid-column: 3;
+		grid-row: 1;
+	}
+
+	.catching-game__modal {
+		padding: 30px 22px 24px;
+		border-radius: 28px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.catching-game__modal {
+		animation: none;
+	}
+
+	.catching-game__instructions,
+	.catching-game__close,
+	.catching-game__primary-button {
+		transition: none;
+	}
+}
