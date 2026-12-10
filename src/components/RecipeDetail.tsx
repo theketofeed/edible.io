@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { track, Events } from '../lib/analytics'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Clock, ChefHat, Timer, ArrowLeft, CheckCircle2, Circle, Share2, Zap, Download, Heart, Lightbulb, Crown, FileText, Check } from 'lucide-react'
+import { Clock, ChefHat, Timer, Users, ArrowLeft, CheckCircle2, Circle, Share2, Zap, Download, Heart, Lightbulb, Crown, FileText, Check } from 'lucide-react'
 import type { Meal } from '../utils/types'
 import Tabs, { Tab } from './Tabs'
 import NutritionBadges from './NutritionBadges'
@@ -760,8 +760,8 @@ Made with Edible`
                             {displayTitle}
                         </h1>
 
-                        {/* Time Information */}
-                        <div className="flex flex-wrap gap-4 sm:gap-6 md:gap-10">
+                        {/* Time and Servings Information */}
+                        <div className="grid grid-cols-2 gap-4 w-full sm:flex sm:flex-wrap sm:gap-6 md:gap-10">
                             <div className="flex items-center gap-3">
                                 <div className="w-12 h-12 rounded-2xl bg-[#FFF7ED] flex items-center justify-center border border-orange-100/50">
                                     <Clock className="w-5 h-5 text-orange-500" />
@@ -789,10 +789,16 @@ Made with Edible`
                                     <p className="text-[17px] font-bold text-gray-900 leading-none">{safeMeal.totalTime}m</p>
                                 </div>
                             </div>
+                            <div className="flex items-center gap-3">
+                                <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center border border-blue-100/50">
+                                    <Users className="w-5 h-5 text-blue-500" />
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Servings</p>
+                                    <p className="text-[17px] font-bold text-gray-900 leading-none">{safeMeal.servings}</p>
+                                </div>
+                            </div>
                         </div>
-                        <p className="text-xs text-gray-500 font-medium mt-3">
-                            Servings: {safeMeal.servings} {safeMeal.servings === 1 ? 'serving' : 'servings'}
-                        </p>
 
                         {/* Mobile-only full-width Enter Cooking Mode button */}
                         <button
