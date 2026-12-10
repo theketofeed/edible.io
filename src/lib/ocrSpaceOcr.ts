@@ -1,5 +1,6 @@
 import { extractGroceryItems } from '../utils/grocery'
 import { TIMEOUTS } from '../../shared/timeouts.mjs'
+import { prepareReceiptFile } from './receiptImageCompression'
 
 interface OcrSpaceResponse {
     ParsedResults?: Array<{
@@ -25,9 +26,10 @@ async function fileToBase64(file: File): Promise<string> {
 }
 
 export async function runOcrSpace(file: File) {
+    const uploadFile = await prepareReceiptFile(file)
     console.log('[OCR] Converting file to base64 for proxy...')
 
-    const base64Image = await fileToBase64(file)
+    const base64Image = await fileToBase64(uploadFile)
 
     const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3001'
 
