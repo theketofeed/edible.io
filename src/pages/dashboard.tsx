@@ -25,6 +25,8 @@ import SavedPlanPage from "./SavedPlanPage"
 import UploadArea from "../components/UploadArea"
 import Results from "../components/Results"
 import Loading from "../components/Loading"
+import GroceryReviewList from "../components/GroceryReviewList"
+import { getPlanDurationOptions } from "../lib/planDuration"
 
 const C = {
   white: "#FFFFFF",
@@ -350,7 +352,7 @@ function NotificationBell({ plans, onNav, onUpgrade, selectedPlanId }: {
       id: 'gen_limit',
       icon: '⚡',
       title: '1 generation left',
-      body: "You've used your 1 free generation. Start your 7-day free trial for unlimited plans.",
+      body: "You've used 1 free generation. You have 1 free plan left.",
       action: { label: 'Upgrade to Pro', nav: 'generate' },
       urgent: true,
     })
@@ -362,7 +364,7 @@ function NotificationBell({ plans, onNav, onUpgrade, selectedPlanId }: {
       id: 'gen_limit_full',
       icon: '🚫',
       title: 'Generation limit reached',
-      body: "You've used your free generation. Start your 7-day free trial to get unlimited plans every month, no commitment.",
+      body: "You've used both free generations. Continue to checkout for unlimited plans.",
       action: { label: 'Upgrade to Pro', nav: 'generate' },
       urgent: true,
     })
@@ -1588,10 +1590,10 @@ function Generate({
   const [hov, setHov] = useState<number | null>(null)
   const [inputMode, setInputMode] = useState<'receipt' | 'typed'>('typed')
   const [planDays, setPlanDays] = useState<number | 'auto'>('auto')
-  const autoDays = groceryItems.length >= 26 ? 7 : groceryItems.length >= 16 ? 5 : groceryItems.length >= 10 ? 3 : groceryItems.length > 0 ? 2 : 1
-  const maxPlanDays = groceryItems.length < 8 ? 3 : groceryItems.length < 16 ? 5 : 7
-  const availableDays = [3, 5, 7].filter(days => days <= maxPlanDays)
-  const clampedPlanDays = planDays === 'auto' ? 'auto' : Math.min(planDays, maxPlanDays)
+  const durationOptions = getPlanDurationOptions(groceryItems.length, servings)
+  const autoDays = durationOptions.autoDays
+  const availableDays = durationOptions.availableDays
+  const clampedPlanDays = planDays === 'auto' ? 'auto' : Math.min(planDays, durationOptions.maxDays)
   const selectedDays = clampedPlanDays === 'auto' ? autoDays : clampedPlanDays
   const diets: DietKey[] = ["Balanced", "Keto", "Vegan", "High-Protein", "Mediterranean", "Vegetarian", "Paleo", "Low-Carb"]
 
@@ -1674,30 +1676,11 @@ function Generate({
               onError={onItemError}
               disabled={isParsing}
             />
-            {groceryItems.length > 0 && (
-              <div style={{ borderTop: `1px solid ${C.cardBdr}`, marginTop: 18, paddingTop: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                  <Check size={16} style={{ color: C.green }} />
-                  <p style={{ margin: 0, color: C.txt, fontWeight: 800, fontSize: 13 }}>
-                    {groceryItems.length} grocery {groceryItems.length === 1 ? "item" : "items"} ready
-                  </p>
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                  {groceryItems.map((item, index) => (
-                    <span key={`${item}-${index}`} style={{
-                      display: "inline-flex", alignItems: "center", gap: 5, background: "#F8F7F5", border: `1px solid ${C.cardBdr}`,
-                      padding: "5px 8px 5px 10px", borderRadius: 999, color: C.txt, fontSize: 12
-                    }}>
-                      {item}
-                      <button type="button" onClick={() => onRemoveItem(index)} aria-label={`Remove ${item}`}
-                        style={{ display: "inline-flex", border: 0, background: "transparent", color: C.faint, padding: 0, cursor: "pointer" }}>
-                        <X size={13} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+            <GroceryReviewList
+              items={groceryItems}
+              onRemoveItem={onRemoveItem}
+              className="mt-4"
+            />
           </div>
 
           <div style={{ background: C.white, borderRadius: 16, padding: 20, border: `1px solid ${C.cardBdr}`, marginBottom: 16 }}>
@@ -1745,7 +1728,7 @@ function Generate({
               </div>
             </div>
             {availableDays.length < 3 && (
-              <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Add more groceries to support a longer plan.</p>
+              <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Longer plans require more groceries or fewer servings.</p>
             )}
           </div>
 

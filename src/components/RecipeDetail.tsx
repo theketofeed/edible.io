@@ -600,35 +600,34 @@ Made with Edible`
                 Skip to recipe content
             </a>
 
-            {/* Back Button */}
-            <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-lg border-b border-gray-100/60 shadow-[0_4px_24px_rgba(0,0,0,0.02)] transition-all">
-                <div className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-3 sm:px-6 py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+            {/* Pinned controls over the edge-to-edge recipe image */}
+            <div className="sticky top-0 z-30 h-0 pointer-events-none">
+                <div className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 flex items-start justify-between gap-2 sm:gap-4 pointer-events-none">
                     <button
                         onClick={onBack}
                         aria-label="Back to meal plan"
-                        className="flex items-center gap-2 text-gray-500 hover:text-gray-900 transition-all duration-300 font-bold group min-h-[44px] px-2 -ml-2 rounded-lg"
+                        className="pointer-events-auto flex items-center justify-center gap-2 h-11 px-3 sm:px-4 bg-white/75 backdrop-blur-md text-gray-900 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 transition-all duration-300 group"
                     >
                         <ArrowLeft className="w-5 h-5 transform group-hover:-translate-x-1 transition-transform" strokeWidth={2.5} aria-hidden="true" />
-                        <span className="hidden sm:inline text-[15px]">{backLabel || "Back to Meal Plan"}</span>
-                        <span className="sm:hidden text-[15px]">Back</span>
+                        <span className="hidden sm:inline text-[13px]">{backLabel || "Back"}</span>
                     </button>
 
-                    <div className="hidden sm:flex items-center gap-2">
+                    <div className="hidden sm:flex items-center gap-2 pointer-events-auto">
                         <button
                             onClick={() => setIsCookingModeOpen(true)}
-                            className="flex items-center gap-1.5 h-9 sm:h-10 px-3 sm:px-4 bg-[#C6A0F6] text-gray-900 rounded-full font-bold hover:shadow-[0_4px_16px_rgba(198,160,246,0.3)] hover:-translate-y-0.5 active:scale-95 transition-all duration-300 group"
+                            className="flex items-center gap-1.5 h-10 px-3 sm:px-4 bg-white/75 backdrop-blur-md text-gray-900 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 active:scale-95 transition-all duration-300 group"
                         >
                             <ChefHat className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             <span className="text-[13px] sm:text-[14px]">Enter Cooking Mode</span>
                         </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 sm:gap-3">
+                    <div className="flex items-center gap-1.5 sm:gap-3 pointer-events-auto">
                         <Tooltip content="Download PDF">
                             <button
                                 onClick={handleDownloadPDF}
                                 disabled={isDownloading}
-                                className={`flex items-center gap-2 h-10 px-3 sm:px-4 bg-white text-gray-600 rounded-full font-bold shadow-[0_2px_8px_rgba(0,0,0,0.02)] border border-gray-100 hover:shadow-[0_4px_12px_rgba(0,0,0,0.04)] hover:-translate-y-0.5 transition-all ${isDownloading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                className={`flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 bg-white/75 backdrop-blur-md text-gray-900 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 hover:-translate-y-0.5 transition-all ${isDownloading ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                                 {isDownloading ? (
                                     <div className="w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
@@ -643,7 +642,7 @@ Made with Edible`
                             <button
                                 onClick={handleSaveRecipe}
                                 aria-label={isSaved ? 'Remove from saved recipes' : 'Save this recipe'}
-                                className="flex items-center gap-2 h-10 px-3 sm:px-4 bg-rose-50 text-rose-600 rounded-full font-bold border border-rose-100/50 hover:bg-rose-100 hover:-translate-y-0.5 transition-all"
+                                className="flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 bg-white/75 backdrop-blur-md text-rose-600 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 hover:-translate-y-0.5 transition-all"
                             >
                                 <Heart className={`w-4 h-4 ${isSaved ? 'fill-rose-600' : ''}`} aria-hidden="true" />
                                 <span className="hidden sm:inline text-[13px]">{isSaved ? 'Saved' : 'Save'}</span>
@@ -655,7 +654,7 @@ Made with Edible`
                                 <button
                                     onClick={handleShare}
                                     aria-label="Share this recipe"
-                                    className={`flex items-center gap-2 h-10 px-3 sm:px-4 rounded-full font-bold border transition-all duration-300 ${isShareMenuOpen ? 'bg-purple-600 text-white border-purple-600 shadow-lg' : 'bg-gray-50 text-gray-600 border-gray-100/50 hover:bg-gray-100'} hover:-translate-y-0.5`}
+                                    className={`flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-full font-bold border shadow-[0_4px_18px_rgba(0,0,0,0.14)] transition-all duration-300 ${isShareMenuOpen ? 'bg-purple-600 text-white border-purple-600 shadow-lg' : 'bg-white/75 backdrop-blur-md text-gray-900 border-white/60 hover:bg-white/90'} hover:-translate-y-0.5`}
                                 >
                                     <Share2 className={`w-4 h-4 transition-transform duration-300 ${isShareMenuOpen ? 'rotate-12 scale-110' : ''}`} aria-hidden="true" />
                                     <span className="hidden sm:inline text-[13px]">Share</span>
@@ -704,16 +703,16 @@ Made with Edible`
                 </div>
             </div>
 
-            <div id="recipe-content" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 md:py-8">
+            <div id="recipe-content" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-0 sm:px-6 py-0 sm:py-6 md:py-8">
                 {/* Hero Section */}
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.1, duration: 0.4 }}
-                    className="bg-white rounded-2xl sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12 border border-gray-50/50"
+                    className="bg-white rounded-none sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12 border border-gray-50/50"
                 >
                     {/* Food Image Hero */}
-                    <div className="h-[200px] md:h-[300px] bg-purple-100 flex items-center justify-center relative group">
+                    <div className="h-[270px] sm:h-[340px] md:h-[420px] bg-purple-100 flex items-center justify-center relative group">
                         {recipeImage ? (
                                 <>
                                 <img

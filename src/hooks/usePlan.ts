@@ -2,7 +2,7 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const FREE_GENERATION_LIMIT = 1
+const FREE_GENERATION_LIMIT = 2
 const FREE_SAVED_PLANS_LIMIT = 4
 const FREE_SAVED_RECIPES_LIMIT = 10
 const GUEST_LIMIT_KEY = 'edible_guest_generations'
@@ -71,16 +71,17 @@ export function usePlan() {
   }
 
   // ── Increment generation count ──────────────────────────────────────────────
-  const incrementGenerationCount = async (): Promise<void> => {
-    if (isPro) return
+  const incrementGenerationCount = async (): Promise<number> => {
+    if (isPro) return Infinity
 
     if (!isLoggedIn) {
       const stats = getGuestStats()
+      const nextCount = stats.count + 1
       localStorage.setItem(GUEST_LIMIT_KEY, JSON.stringify({
-        count: stats.count + 1,
+        count: nextCount,
         resetAt: stats.resetAt
       }))
-      return
+      return Math.max(0, FREE_GENERATION_LIMIT - nextCount)
     }
 
     try {
@@ -96,17 +97,21 @@ export function usePlan() {
             generations_reset_at: now.toISOString()
           })
           .eq('id', user!.id)
+        await refreshProfile()
+        return FREE_GENERATION_LIMIT - 1
       } else {
         const current = profile?.generations_this_month || 0
+        const nextCount = current + 1
         await supabase
           .from('profiles')
-          .update({ generations_this_month: current + 1 })
+          .update({ generations_this_month: nextCount })
           .eq('id', user!.id)
+        await refreshProfile()
+        return Math.max(0, FREE_GENERATION_LIMIT - nextCount)
       }
-
-      await refreshProfile()
     } catch (err) {
       console.error('[usePlan] Failed to increment generation count:', err)
+      return 0
     }
   }
 

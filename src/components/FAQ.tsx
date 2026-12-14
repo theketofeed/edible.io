@@ -11,7 +11,7 @@ interface FAQItem {
 const FAQ_ITEMS: FAQItem[] = [
   {
     question: 'Is Edible free?',
-    answer: 'You get 1 free meal plan, no account needed. After that, start a 7-day free trial to keep generating plans. Cancel anytime, no questions asked.',
+    answer: 'You get 2 free meal plans, no account needed. After that, continue to checkout to keep generating plans.',
     icon: <Banknote className="w-5 h-5 text-purple-500" />
   },
   {
@@ -36,7 +36,7 @@ const FAQ_ITEMS: FAQItem[] = [
   },
   {
     question: "What if I don't like a recipe?",
-    answer: "Regenerate your plan and you'll get a completely different set of meals. You can regenerate as many times as you want during your trial.",
+    answer: "Regenerate your plan and you'll get a completely different set of meals. Free users get 2 generations; Pro users can regenerate without limits.",
     icon: <RefreshCw className="w-5 h-5 text-purple-500" />
   },
   {

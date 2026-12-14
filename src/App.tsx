@@ -7,6 +7,7 @@ import Header from './components/Header'
 import logo from './assets/favicon.png'
 import HeroSection from './components/HeroSection'
 import UploadArea from './components/UploadArea'
+import GroceryReviewList from './components/GroceryReviewList'
 import DietSelector from './components/DietSelector'
 import Loading from './components/Loading'
 import Results from './components/Results'
@@ -49,6 +50,7 @@ import Blog from './pages/Blog'
 import JsonLd from './components/JsonLd'
 import Seo from './components/Seo'
 import { SITE_URL } from './lib/seo'
+import { getPlanDurationOptions } from './lib/planDuration'
 
 const ORGANIZATION_SCHEMA = {
 	'@context': 'https://schema.org',
@@ -143,38 +145,19 @@ function MainContent() {
 	const canGenerate = useMemo(() => groceryItems.length > 0, [groceryItems])
 	const { allowed: canGenerateMore } = checkGenerationLimit()
 
-	const autoPlanDays = useMemo(() => {
-		const n = groceryItems.length
-		if (n >= 26) return 7
-		if (n >= 16) return 5
-		if (n >= 10) return 3
-		if (n > 0) return 2
-		return 1
-	}, [groceryItems])
-
-	// Ceiling on the selectable plan length, derived from how many ingredients
-	// the list can realistically support. The generator estimates ~3 items/day
-	// (Math.floor(items/3), clamped 1-7); autoPlanDays above already tightens
-	// further. Without a ceiling, a 6-item list could still pick a 7-day plan,
-	// producing a thin/repetitive plan and wasting an entire (expensive) generation
-	// run. Bands (loosened one step over auto for headroom):
-	//   <8 items → up to 3 days, 8-15 items → up to 5 days, 16+ items → up to 7.
-	const recommendedMaxPlanDays = useMemo(() => {
-		const n = groceryItems.length
-		if (n < 8) return 3
-		if (n < 16) return 5
-		return 7
-	}, [groceryItems])
-
-	const planDayOptions = useMemo(
-		() => [3, 5, 7].filter((days) => days <= recommendedMaxPlanDays),
-		[recommendedMaxPlanDays]
+	const durationOptions = useMemo(
+		() => getPlanDurationOptions(groceryItems.length, servings),
+		[groceryItems.length, servings]
 	)
+	const autoPlanDays = durationOptions.autoDays
+	const planDayOptions = durationOptions.availableDays
 	const hasHiddenPlanLengths = planDayOptions.length < 3
 
 	// A manual selection can never out-pace the ceiling (options are filtered
 	// below), but guard against stale state left over from an earlier, longer list.
-	const clampedPlanDaysSelection = planDaysSelection === 'auto' ? 'auto' : Math.min(planDaysSelection, recommendedMaxPlanDays)
+	const clampedPlanDaysSelection = planDaysSelection === 'auto'
+		? 'auto'
+		: Math.min(planDaysSelection, durationOptions.maxDays)
 
 	const effectivePlanDays = clampedPlanDaysSelection === 'auto' ? autoPlanDays : clampedPlanDaysSelection
 
@@ -291,12 +274,15 @@ function MainContent() {
 			// with { diet, duration }; no duplicate needed here.
 
 			// Increment generation count for free users AFTER successful generation
-			await incrementGenerationCount()
+			const newRemaining = await incrementGenerationCount()
 
 			// Show remaining generations if on free plan
-			const { remaining: newRemaining } = checkGenerationLimit()
-			if (newRemaining <= 0) {
-				showToast('info', `Meal plan ready! You've used your free generation, start a free trial to generate more.`)
+			if (newRemaining === 1) {
+				showToast('info', 'Meal plan ready! You have 1 free generation left.')
+			} else if (newRemaining <= 0) {
+				showToast('info', 'Meal plan ready! Your free generations are used.')
+				setPricingTrigger('generation_limit')
+				setPricingOpen(true)
 			} else {
 				showToast('success', 'Your meal plan is ready!')
 			}
@@ -445,13 +431,13 @@ function MainContent() {
 													</div>
 													<h3 className="text-xl font-black text-gray-900 mb-2">You've used your free meal plan</h3>
 													<p className="text-gray-500 mb-6 max-w-sm mx-auto">
-														Start your 7-day free trial to keep turning your groceries into meal plans.
+														Continue to checkout to keep turning your groceries into meal plans.
 													</p>
 													<button
 														onClick={() => { setPricingTrigger('generation_limit'); setPricingOpen(true) }}
 														className="px-6 py-3 bg-purple-600 text-white rounded-lg font-semibold hover:bg-purple-700 transition-all"
 													>
-														Start Free Trial
+														Continue to Checkout
 													</button>
 												</motion.div>
 											) : (
@@ -464,6 +450,11 @@ function MainContent() {
 													className="grid gap-8"
 												>
 													<UploadArea onItemsDetected={onItemsDetected} onError={onItemError} disabled={isLoading} />
+													<GroceryReviewList
+														items={groceryItems}
+														onRemoveItem={handleRemoveGroceryItem}
+														className="mt-1"
+													/>
 													<div className="border-t pt-8">
 														<DietSelector value={diet} onChange={setDiet} disabled={isLoading} />
 													</div>
@@ -510,7 +501,7 @@ function MainContent() {
 															</div>
 															{hasHiddenPlanLengths && (
 																<p className="text-xs text-gray-400 font-medium mt-1.5">
-																	Add more items to your list to unlock longer plans
+																	Longer plans require more groceries or fewer servings
 																</p>
 															)}
 														</div>

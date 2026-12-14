@@ -42,7 +42,7 @@ const PricingSection = memo(function PricingSection({ onAuthRequired, headingLev
   ]
 
   const freeFeatures = [
-    { text: '1 free meal plan generation', locked: false },
+    { text: '2 free meal plan generations', locked: false },
     { text: '4 saved meal plans', locked: false },
     { text: '10 saved recipes', locked: false },
     { text: 'Basic recipe view + cooking mode', locked: false },
@@ -132,7 +132,7 @@ const PricingSection = memo(function PricingSection({ onAuthRequired, headingLev
             >
               {loading === 'pro_monthly' || loading === 'pro_annual'
                 ? 'Redirecting...'
-                : 'Start Free Trial'}
+                : 'Continue to Checkout'}
             </button>
           </div>
 

@@ -49,13 +49,13 @@ export default function PricingModal({ isOpen, onClose, pricingTrigger, onRequir
   ]
 
   const triggerMessage = {
-    generation_limit: "You've used your free meal plan generation. Start your 7-day free trial to get unlimited plans every month, no commitment.",
-    pdf_export: "PDF export is a Pro feature. Start your free trial to download, print, and share beautifully formatted meal plans anytime.",
-    bulk_download_recipes: "Downloading all recipes is a Pro feature. Start your free trial to export your entire meal plan as beautifully formatted PDFs.",
-    chef_tips: "Chef tips are a Pro feature. Start your free trial to unlock expert cooking techniques on every recipe.",
-    recipe_limit: "You've hit the 10-recipe limit on the free plan. Start your free trial to save unlimited recipes.",
-    save_plan: "Create a free account and start your 7-day trial to save this meal plan and access it anytime.",
-  }[pricingTrigger || ''] || "Try Edible Pro free for 7 days. Unlimited plans, chef tips, PDF exports, and more. Cancel anytime."
+    generation_limit: "You've used both free meal plan generations. Continue to checkout for unlimited plans.",
+    pdf_export: "PDF export is a Pro feature. Continue to checkout to download, print, and share beautifully formatted meal plans anytime.",
+    bulk_download_recipes: "Downloading all recipes is a Pro feature. Continue to checkout to export your entire meal plan as beautifully formatted PDFs.",
+    chef_tips: "Chef tips are a Pro feature. Continue to checkout to unlock expert cooking techniques on every recipe.",
+    recipe_limit: "You've hit the 10-recipe limit on the free plan. Continue to checkout to save unlimited recipes.",
+    save_plan: "Create a free account and continue to checkout to save this meal plan and access it anytime.",
+  }[pricingTrigger || ''] || "Unlock Edible Pro for unlimited plans, chef tips, PDF exports, and more."
 
   return (
     <div
@@ -114,7 +114,7 @@ export default function PricingModal({ isOpen, onClose, pricingTrigger, onRequir
             </div>
             {billingCycle === 'annual' && <>
               <p className="text-xs text-gray-400 mb-1">Billed as $30/year</p>
-              <p className="text-xs text-purple-600 font-semibold mb-4">7-day free trial included</p>
+              <p className="text-xs text-purple-600 font-semibold mb-4">Pay immediately. Cancel anytime.</p>
             </>}
             <ul className="space-y-2 mb-5 flex-1 mt-3">
               {proFeatures.map((f, i) => (
@@ -128,7 +128,7 @@ export default function PricingModal({ isOpen, onClose, pricingTrigger, onRequir
               disabled={!!loading}
               className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold rounded-xl transition-all disabled:opacity-60 active:scale-[0.98]"
             >
-              {loading === 'pro_monthly' || loading === 'pro_annual' ? 'Redirecting...' : 'Start Free Trial'}
+              {loading === 'pro_monthly' || loading === 'pro_annual' ? 'Redirecting...' : 'Continue to Checkout'}
             </button>
           </div>
 
