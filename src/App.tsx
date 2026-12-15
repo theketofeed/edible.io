@@ -477,7 +477,7 @@ function MainContent() {
 																	Choose how long you want your meal plan to last
 																</p>
 															</div>
-															<div className="grid w-full min-w-0 grid-cols-2 gap-3 max-w-2xl">
+															<div className="grid w-full min-w-0 grid-cols-1 gap-3 max-w-2xl sm:grid-cols-2">
 																<div className="min-w-0">
 																	<label htmlFor="plan-duration" className="block text-xs font-bold text-gray-500 mb-1.5">Plan length</label>
 																	<select
@@ -493,6 +493,11 @@ function MainContent() {
 																			</option>
 																		))}
 																	</select>
+																	{hasHiddenPlanLengths && (
+																		<p className="text-xs text-gray-400 font-medium leading-relaxed mt-1.5">
+																			Greyed-out durations need more groceries or fewer servings
+																		</p>
+																	)}
 																</div>
 																<div className="min-w-0">
 																	<label htmlFor="plan-servings" className="block text-xs font-bold text-gray-500 mb-1.5">Servings</label>
@@ -510,11 +515,6 @@ function MainContent() {
 																	<p className="text-xs text-gray-400 font-medium mt-1.5">Applies to every meal</p>
 																</div>
 															</div>
-															{hasHiddenPlanLengths && (
-																<p className="text-xs text-gray-400 font-medium mt-1.5">
-																	Greyed-out durations need more groceries or fewer servings
-																</p>
-															)}
 														</div>
 														<button
 															className={`px-6 py-3 rounded-lg font-semibold transition-all ${canGenerate && !isLoading ? 'bg-purple-600 text-white hover:bg-purple-700' : 'bg-purple-600/50 text-white cursor-not-allowed'}`}

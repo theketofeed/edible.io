@@ -1713,7 +1713,7 @@ function Generate({
           </div>
 
           <div style={{ background: C.white, borderRadius: 16, padding: 18, border: `1px solid ${C.cardBdr}`, marginBottom: 18 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
               <div>
                 <label htmlFor="dashboard-plan-duration" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
                   Plan Duration
@@ -1727,6 +1727,9 @@ function Generate({
                     </option>
                   )}
                 </select>
+                {availableDays.length < 3 && (
+                  <p style={{ color: C.faint, fontSize: 11, lineHeight: 1.5, margin: "8px 0 0" }}>Greyed-out durations need more groceries or fewer servings.</p>
+                )}
               </div>
               <div>
                 <label htmlFor="dashboard-plan-servings" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
@@ -1739,9 +1742,6 @@ function Generate({
                 <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Applies to every meal.</p>
               </div>
             </div>
-            {availableDays.length < 3 && (
-              <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Greyed-out durations need more groceries or fewer servings.</p>
-            )}
           </div>
 
           {error && <p role="alert" style={{ padding: 12, background: "#FEF2F2", color: C.red, borderRadius: 10, fontSize: 13, marginBottom: 14 }}>{error}</p>}
