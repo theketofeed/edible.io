@@ -21,4 +21,12 @@ describe('getPlanDurationOptions', () => {
       availableDays: [3, 5, 7],
     })
   })
+
+  it('marks unsupported durations so the UI can grey them out', () => {
+    expect(getPlanDurationOptions(6, 4).options).toEqual([
+      { days: 3, available: true },
+      { days: 5, available: false },
+      { days: 7, available: false },
+    ])
+  })
 })

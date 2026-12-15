@@ -1597,6 +1597,14 @@ function Generate({
   const selectedDays = clampedPlanDays === 'auto' ? autoDays : clampedPlanDays
   const diets: DietKey[] = ["Balanced", "Keto", "Vegan", "High-Protein", "Mediterranean", "Vegetarian", "Paleo", "Low-Carb"]
 
+  const handleServingsChange = (nextServings: number) => {
+    const nextDurationOptions = getPlanDurationOptions(groceryItems.length, nextServings)
+    if (planDays !== 'auto' && planDays > nextDurationOptions.maxDays) {
+      showToast('info', `${planDays}-day plans need more groceries or fewer servings.`)
+    }
+    onServingsChange(nextServings)
+  }
+
   return (
     <div>
       {!(result && !isLoading) && (
@@ -1713,14 +1721,18 @@ function Generate({
                 <select id="dashboard-plan-duration" value={clampedPlanDays} onChange={event => setPlanDays(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
                   style={{ boxSizing: "border-box", width: "100%", maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
                   <option value="auto">Auto ({autoDays} days)</option>
-                  {availableDays.map(days => <option key={days} value={days}>{days} days</option>)}
+                  {durationOptions.options.map(({ days, available }) =>
+                    <option key={days} value={days} disabled={!available}>
+                      {days} days{available ? '' : ' — unavailable'}
+                    </option>
+                  )}
                 </select>
               </div>
               <div>
                 <label htmlFor="dashboard-plan-servings" style={{ display: "block", fontWeight: 800, fontSize: 13, color: C.txt, marginBottom: 10 }}>
                   Servings
                 </label>
-                <select id="dashboard-plan-servings" value={servings} onChange={event => onServingsChange(Number(event.target.value))}
+                <select id="dashboard-plan-servings" value={servings} onChange={event => handleServingsChange(Number(event.target.value))}
                   style={{ boxSizing: "border-box", width: "100%", maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
                   {[1, 2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count}</option>)}
                 </select>
@@ -1728,7 +1740,7 @@ function Generate({
               </div>
             </div>
             {availableDays.length < 3 && (
-              <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Longer plans require more groceries or fewer servings.</p>
+              <p style={{ color: C.faint, fontSize: 11, margin: "8px 0 0" }}>Greyed-out durations need more groceries or fewer servings.</p>
             )}
           </div>
 

@@ -709,7 +709,7 @@ Made with Edible`
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.1, duration: 0.4 }}
-                    className="bg-white rounded-none sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12 border border-gray-50/50"
+                    className="bg-white rounded-none sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12"
                 >
                     {/* Food Image Hero */}
                     <div className="h-[270px] sm:h-[340px] md:h-[420px] bg-purple-100 flex items-center justify-center relative group">
@@ -720,7 +720,6 @@ Made with Edible`
                                     alt={displayTitle}
                                     className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                                 />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60" />
                             </>
                         ) : (
                             <div className={`absolute inset-0 flex items-center justify-center ${

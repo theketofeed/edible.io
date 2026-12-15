@@ -2,6 +2,7 @@ export type PlanDurationOptions = {
   autoDays: number
   maxDays: number
   availableDays: number[]
+  options: Array<{ days: number; available: boolean }>
 }
 
 export function getPlanDurationOptions(itemCount: number, servings: number): PlanDurationOptions {
@@ -25,5 +26,9 @@ export function getPlanDurationOptions(itemCount: number, servings: number): Pla
     autoDays,
     maxDays,
     availableDays: [3, 5, 7].filter(days => days <= maxDays),
+    options: [3, 5, 7].map(days => ({
+      days,
+      available: days <= maxDays,
+    })),
   }
 }

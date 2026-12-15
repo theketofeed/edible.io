@@ -150,16 +150,25 @@ function MainContent() {
 		[groceryItems.length, servings]
 	)
 	const autoPlanDays = durationOptions.autoDays
-	const planDayOptions = durationOptions.availableDays
-	const hasHiddenPlanLengths = planDayOptions.length < 3
+	const hasHiddenPlanLengths = durationOptions.availableDays.length < 3
 
-	// A manual selection can never out-pace the ceiling (options are filtered
-	// below), but guard against stale state left over from an earlier, longer list.
+	// Guard against stale state left over from an earlier, longer list.
 	const clampedPlanDaysSelection = planDaysSelection === 'auto'
 		? 'auto'
 		: Math.min(planDaysSelection, durationOptions.maxDays)
 
 	const effectivePlanDays = clampedPlanDaysSelection === 'auto' ? autoPlanDays : clampedPlanDaysSelection
+
+	const handleServingsChange = useCallback((nextServings: number) => {
+		const nextDurationOptions = getPlanDurationOptions(groceryItems.length, nextServings)
+		if (
+			planDaysSelection !== 'auto'
+			&& planDaysSelection > nextDurationOptions.maxDays
+		) {
+			showToast('info', `${planDaysSelection}-day plans need more groceries or fewer servings.`)
+		}
+		setServings(nextServings)
+	}, [groceryItems.length, planDaysSelection, showToast])
 
 	const onItemsDetected = useCallback(async (items: string[], rawText: string) => {
 		setError(null)
@@ -468,8 +477,8 @@ function MainContent() {
 																	Choose how long you want your meal plan to last
 																</p>
 															</div>
-															<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
-																<div>
+															<div className="grid grid-cols-2 gap-3 max-w-2xl">
+																<div className="min-w-0">
 																	<label htmlFor="plan-duration" className="block text-xs font-bold text-gray-500 mb-1.5">Plan length</label>
 																	<select
 																		id="plan-duration"
@@ -478,18 +487,20 @@ function MainContent() {
 																		onChange={(e) => setPlanDaysSelection(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
 																	>
 																		<option value="auto">Auto ({autoPlanDays} days)</option>
-																		{planDayOptions.map((days) => (
-																			<option key={days} value={days}>{days} days</option>
+																		{durationOptions.options.map(({ days, available }) => (
+																			<option key={days} value={days} disabled={!available}>
+																				{days} days{available ? '' : ' — unavailable'}
+																			</option>
 																		))}
 																	</select>
 																</div>
-																<div>
+																<div className="min-w-0">
 																	<label htmlFor="plan-servings" className="block text-xs font-bold text-gray-500 mb-1.5">Servings</label>
 																	<select
 																		id="plan-servings"
 																		className="w-full px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-gray-50/50 hover:bg-gray-50 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200/50 transition-all cursor-pointer"
 																		value={servings}
-																		onChange={(e) => setServings(Number(e.target.value))}
+																		onChange={(e) => handleServingsChange(Number(e.target.value))}
 																		disabled={isLoading}
 																	>
 																		{[1, 2, 3, 4, 5, 6].map((count) => (
@@ -501,7 +512,7 @@ function MainContent() {
 															</div>
 															{hasHiddenPlanLengths && (
 																<p className="text-xs text-gray-400 font-medium mt-1.5">
-																	Longer plans require more groceries or fewer servings
+																	Greyed-out durations need more groceries or fewer servings
 																</p>
 															)}
 														</div>
