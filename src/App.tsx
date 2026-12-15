@@ -51,6 +51,7 @@ import JsonLd from './components/JsonLd'
 import Seo from './components/Seo'
 import { SITE_URL } from './lib/seo'
 import { getPlanDurationOptions } from './lib/planDuration'
+import { cleanGroceryList, parseGroceryItem } from './utils/grocery'
 
 const ORGANIZATION_SCHEMA = {
 	'@context': 'https://schema.org',
@@ -196,14 +197,19 @@ function MainContent() {
 			if (parsed.length > 0) {
 				setParsedItems(parsed)
 			} else {
-				setParsedItems(items.map((item, i) => ({
-					id: `fallback-${i}`,
-					original: item,
-					name: item,
-					quantity: '1',
-					category: 'Uncategorized',
-					confidence: 50
-				})))
+				const fallbackItems = cleanGroceryList(rawText.split(/[\r\n,;]+/))
+				const quantityAwareItems = fallbackItems.length > 0 ? fallbackItems : items
+				setParsedItems(quantityAwareItems.map((item, i) => {
+					const parsedItem = parseGroceryItem(item)
+					return {
+						id: `fallback-${i}`,
+						original: item,
+						name: parsedItem.name,
+						quantity: parsedItem.quantity,
+						category: 'Uncategorized',
+						confidence: 50
+					}
+				}))
 				showToast('info', 'AI parsing unavailable, using raw detection.')
 			}
 		} catch (err) {

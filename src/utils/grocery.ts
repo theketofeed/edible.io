@@ -228,12 +228,17 @@ function separateQuantity(value: string): { name: string; suffix: string } {
 	return { name: value, suffix: '' }
 }
 
-export function getGroceryQuantityMultiplier(value: string): number {
-	const { suffix } = separateQuantity(value)
+export function parseGroceryItem(value: string): { name: string; quantity: string } {
+	const { name, suffix } = separateQuantity(value)
 	const quantity = suffix.match(/^\s*\(([^)]+)\)$/)?.[1]
-	if (!quantity) return 1
+	return {
+		name: name.trim(),
+		quantity: quantity || '1',
+	}
+}
 
-	const normalized = parseQuantity(quantity)
+export function getGroceryQuantityMultiplier(value: string): number {
+	const normalized = parseQuantity(parseGroceryItem(value).quantity)
 	if (!normalized) return 1
 	return quantityToCapacity(normalized)
 }
