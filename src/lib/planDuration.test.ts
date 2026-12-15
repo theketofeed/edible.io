@@ -60,4 +60,18 @@ describe('getPlanDurationOptions', () => {
       { days: 7, available: false },
     ])
   })
+
+  it('uses usable calories and servings for auto days and selectable duration thresholds', () => {
+    expect(getPlanDurationOptions([], 1, 9000)).toMatchObject({
+      autoDays: 4,
+      maxDays: 7,
+      availableDays: [3, 5, 7],
+    })
+    expect(getPlanDurationOptions([], 2, 9000)).toMatchObject({
+      autoDays: 2,
+      maxDays: 3,
+      availableDays: [3],
+    })
+  })
+
 })

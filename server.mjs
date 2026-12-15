@@ -9,6 +9,7 @@ import crypto from 'crypto'
 import rateLimit from 'express-rate-limit'
 import { TIMEOUTS, claudePlanConfig, GROQ_MAX_TOKENS, GEMINI_MODEL, GEMINI_MAX_OUTPUT_TOKENS, PIPELINE_TOTAL_MS } from './shared/timeouts.mjs'
 import { runPlanPipeline, validatePlanRequest } from './shared/planPipeline.mjs'
+import { estimateGroceryCapacity } from './shared/usdaNutrition.mjs'
 
 dotenv.config({ path: '.env.local' })
 const resend = new Resend(process.env.RESEND_API_KEY)
@@ -92,6 +93,48 @@ const imageLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 60, // 60 image requests per minute per IP — a single plan can need 15-21 images at once
   message: { error: 'Image rate limit reached. Please wait a moment.' }
+})
+
+const capacityLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { ok: false, error: 'Capacity estimate rate limit reached. Please wait a moment.' },
+})
+const CAPACITY_CACHE_TTL_MS = 60 * 60 * 1000
+const capacityCache = new Map()
+
+function normalizedCapacityList(items) {
+  return items.map((item) => item.trim().toLowerCase().replace(/\s+/g, ' ')).sort()
+}
+
+function pruneCapacityCache(now = Date.now()) {
+  for (const [hash, entry] of capacityCache) {
+    if (entry.expiresAt <= now) capacityCache.delete(hash)
+  }
+}
+
+app.post('/api/estimate-capacity', capacityLimiter, async (req, res) => {
+  const items = req.body?.items
+  if (!Array.isArray(items) || items.length > 60 || items.some((item) =>
+    typeof item !== 'string' || !item.trim() || item.length > 120,
+  )) {
+    return res.status(400).json({ ok: false, error: 'items must be an array of at most 60 non-empty strings, each at most 120 characters' })
+  }
+  if (items.length === 0) return res.json({ ok: true, totalKcal: 0, items: [] })
+
+  pruneCapacityCache()
+  const hash = crypto.createHash('sha256').update(JSON.stringify(normalizedCapacityList(items))).digest('hex')
+  const cached = capacityCache.get(hash)
+  if (cached) return res.json(cached.result)
+
+  try {
+    const result = await estimateGroceryCapacity(items)
+    if (!result.ok) return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
+    capacityCache.set(hash, { result, expiresAt: Date.now() + CAPACITY_CACHE_TTL_MS })
+    return res.json(result)
+  } catch {
+    return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
+  }
 })
 
 const PLAN_PROGRESS_TTL_MS = 5 * 60 * 1000

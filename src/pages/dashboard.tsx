@@ -26,7 +26,7 @@ import UploadArea from "../components/UploadArea"
 import Results from "../components/Results"
 import Loading from "../components/Loading"
 import GroceryReviewList from "../components/GroceryReviewList"
-import { getPlanDurationOptions } from "../lib/planDuration"
+import { getPlanDurationOptions, usePlanCapacity } from "../lib/planDuration"
 
 const C = {
   white: "#FFFFFF",
@@ -1590,16 +1590,19 @@ function Generate({
   const [hov, setHov] = useState<number | null>(null)
   const [inputMode, setInputMode] = useState<'receipt' | 'typed'>('typed')
   const [planDays, setPlanDays] = useState<number | 'auto'>('auto')
-  const durationOptions = getPlanDurationOptions(groceryItems, servings)
+  const capacity = usePlanCapacity(groceryItems)
+  const durationOptions = getPlanDurationOptions(groceryItems, servings, capacity.totalKcal)
   const autoDays = durationOptions.autoDays
   const availableDays = durationOptions.availableDays
-  const clampedPlanDays = planDays === 'auto' ? 'auto' : Math.min(planDays, durationOptions.maxDays)
+  const selectedDurationAvailable = durationOptions.options.find(option => option.days === planDays)?.available
+  const clampedPlanDays = planDays === 'auto' || selectedDurationAvailable ? planDays : 'auto'
   const selectedDays = clampedPlanDays === 'auto' ? autoDays : clampedPlanDays
   const diets: DietKey[] = ["Balanced", "Keto", "Vegan", "High-Protein", "Mediterranean", "Vegetarian", "Paleo", "Low-Carb"]
 
   const handleServingsChange = (nextServings: number) => {
-    const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings)
-    if (planDays !== 'auto' && planDays > nextDurationOptions.maxDays) {
+    const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, capacity.totalKcal)
+    if (planDays !== 'auto'
+      && !nextDurationOptions.options.find(option => option.days === planDays)?.available) {
       showToast('info', `${planDays}-day plans need more groceries or fewer servings.`)
     }
     onServingsChange(nextServings)
@@ -1720,7 +1723,7 @@ function Generate({
                 </label>
                 <select id="dashboard-plan-duration" value={clampedPlanDays} onChange={event => setPlanDays(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
                   style={{ boxSizing: "border-box", width: "100%", maxWidth: "100%", padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.cardBdr}`, color: C.txt, background: C.white }}>
-                  <option value="auto">Auto ({autoDays} days)</option>
+                  <option value="auto">{capacity.isEstimating ? 'Auto' : `Auto (up to ${autoDays} days)`}</option>
                   {durationOptions.options.map(({ days, available }) =>
                     <option key={days} value={days} disabled={!available}>
                       {days} days{available ? '' : ' — unavailable'}

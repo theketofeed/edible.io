@@ -50,7 +50,7 @@ import Blog from './pages/Blog'
 import JsonLd from './components/JsonLd'
 import Seo from './components/Seo'
 import { SITE_URL } from './lib/seo'
-import { getPlanDurationOptions } from './lib/planDuration'
+import { getPlanDurationOptions, usePlanCapacity } from './lib/planDuration'
 import { cleanGroceryList, parseGroceryItem } from './utils/grocery'
 
 const ORGANIZATION_SCHEMA = {
@@ -145,31 +145,31 @@ function MainContent() {
 
 	const canGenerate = useMemo(() => groceryItems.length > 0, [groceryItems])
 	const { allowed: canGenerateMore } = checkGenerationLimit()
+	const capacity = usePlanCapacity(groceryItems)
 
 	const durationOptions = useMemo(
-		() => getPlanDurationOptions(groceryItems, servings),
-		[groceryItems, servings]
+		() => getPlanDurationOptions(groceryItems, servings, capacity.totalKcal),
+		[groceryItems, servings, capacity.totalKcal]
 	)
 	const autoPlanDays = durationOptions.autoDays
 	const hasHiddenPlanLengths = durationOptions.availableDays.length < 3
 
 	// Guard against stale state left over from an earlier, longer list.
-	const clampedPlanDaysSelection = planDaysSelection === 'auto'
-		? 'auto'
-		: Math.min(planDaysSelection, durationOptions.maxDays)
+	const selectedDurationAvailable = durationOptions.options.find(option => option.days === planDaysSelection)?.available
+	const clampedPlanDaysSelection = planDaysSelection === 'auto' || selectedDurationAvailable
+		? planDaysSelection
+		: 'auto'
 
 	const effectivePlanDays = clampedPlanDaysSelection === 'auto' ? autoPlanDays : clampedPlanDaysSelection
 
 	const handleServingsChange = useCallback((nextServings: number) => {
-		const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings)
-		if (
-			planDaysSelection !== 'auto'
-			&& planDaysSelection > nextDurationOptions.maxDays
-		) {
+		const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, capacity.totalKcal)
+		if (planDaysSelection !== 'auto'
+			&& !nextDurationOptions.options.find(option => option.days === planDaysSelection)?.available) {
 			showToast('info', `${planDaysSelection}-day plans need more groceries or fewer servings.`)
 		}
 		setServings(nextServings)
-	}, [groceryItems.length, planDaysSelection, showToast])
+	}, [groceryItems, capacity.totalKcal, planDaysSelection, showToast])
 
 	const onItemsDetected = useCallback(async (items: string[], rawText: string) => {
 		setError(null)
@@ -492,7 +492,7 @@ function MainContent() {
 																		value={clampedPlanDaysSelection}
 																		onChange={(e) => setPlanDaysSelection(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
 																	>
-																		<option value="auto">Auto ({autoPlanDays} days)</option>
+																		<option value="auto">{capacity.isEstimating ? 'Auto' : `Auto (up to ${autoPlanDays} days)`}</option>
 																		{durationOptions.options.map(({ days, available }) => (
 																			<option key={days} value={days} disabled={!available}>
 																				{days} days{available ? '' : ' — unavailable'}

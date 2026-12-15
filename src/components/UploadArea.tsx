@@ -199,7 +199,7 @@ export default function UploadArea({ onItemsDetected, onError, disabled, mode = 
 	}, [handleFiles])
 
 	const getDropzoneClass = () => {
-		let baseClass = 'dropzone'
+		let baseClass = 'dropzone min-w-0'
 		if (uploadState === 'dragOver') return `${baseClass} dropzone-drag-over`
 		if (uploadState === 'hover') return `${baseClass} dropzone-hover`
 		if (uploadState === 'error') return `${baseClass} border-error`

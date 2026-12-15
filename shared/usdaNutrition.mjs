@@ -16,6 +16,7 @@ const NUTRIENT_IDS = {
 }
 
 const memoryCache = new Map()
+const estimateMemoryCache = new Map()
 let supabaseClient
 let supabaseUnavailable = false
 
@@ -108,6 +109,9 @@ function selectBestFood(query, foods) {
   for (const food of foods) {
     if (!food || typeof food.description !== 'string') continue
     const foodTokens = tokenSet(food.description)
+    if (['oil', 'juice', 'powder', 'sauce', 'chips', 'dried', 'dehydrated', 'fried', 'roasted', 'sweetened', 'canned'].some((token) =>
+      foodTokens.has(token) && !queryTokens.has(token),
+    )) continue
     let overlap = 0
     for (const token of queryTokens) {
       if (foodTokens.has(token)) overlap += 1
@@ -167,6 +171,14 @@ async function readPersistentCache(query, signal) {
       .maybeSingle()
       .abortSignal(signal)
     if (error || !data) return undefined
+    if (typeof data.description === 'string' && data.description.startsWith('Gemini estimate:')) {
+      if (!validCachedResult({ nutrients: data.nutrients })) return undefined
+      return {
+        source: 'estimate',
+        description: data.description.slice('Gemini estimate:'.length).trim(),
+        nutrients: data.nutrients,
+      }
+    }
     if (data.fdc_id === null) return null
     if (!validCachedResult({ nutrients: data.nutrients })) return undefined
     return {
@@ -190,6 +202,24 @@ async function writePersistentCache(query, result, signal) {
         fdc_id: result?.fdcId ?? null,
         description: result?.description ?? null,
         nutrients: result?.nutrients ?? null,
+      }, { onConflict: 'normalized_query' })
+      .abortSignal(signal)
+  } catch {
+    // Persistent caching is optional.
+  }
+}
+
+async function writeEstimateCache(query, kcalPer100g, signal) {
+  const supabase = getSupabase()
+  if (!supabase) return
+  try {
+    await supabase
+      .from('ingredient_usda_cache')
+      .upsert({
+        normalized_query: query,
+        fdc_id: null,
+        description: 'Gemini estimate: nutrition estimate',
+        nutrients: { calories: kcalPer100g },
       }, { onConflict: 'normalized_query' })
       .abortSignal(signal)
   } catch {
@@ -233,7 +263,7 @@ async function lookupFood(query, apiKey, signal) {
   if (memoryCache.has(normalized)) return memoryCache.get(normalized)
 
   const persistentResult = await readPersistentCache(normalized, signal)
-  if (persistentResult !== undefined) {
+  if (persistentResult !== undefined && persistentResult?.source !== 'estimate') {
     memoryCache.set(normalized, persistentResult)
     return persistentResult
   }
@@ -244,6 +274,263 @@ async function lookupFood(query, apiKey, signal) {
   return result
 }
 
+function parseCapacityGeminiResponse(data, items) {
+  const candidate = data?.candidates?.[0]
+  const finishReason = candidate?.finishReason || 'missing'
+  const text = candidate?.content?.parts?.map((part) => part?.text || '').join('')
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`Gemini response handling failed: finishReason=${finishReason}; JSON parsed=no; validation=valid JSON required`)
+  }
+  const failValidation = (rule) => {
+    throw new Error(`Gemini response handling failed: finishReason=${finishReason}; JSON parsed=yes; validation=${rule}`)
+  }
+  if (finishReason !== 'STOP') failValidation('finishReason must be STOP')
+  if (!hasExactKeys(parsed, ['items']) || !Array.isArray(parsed.items) || parsed.items.length !== items.length) {
+    failValidation('response must contain exactly one items entry per input item')
+  }
+
+  const entries = new Map()
+  for (const entry of parsed.items) {
+    if (!hasExactKeys(entry, ['i', 'usdaQuery', 'grams', 'kcalPer100g', 'role'])) {
+      failValidation('item must contain exactly i, usdaQuery, grams, kcalPer100g, and role')
+    }
+    if (!Number.isInteger(entry.i) || entry.i < 0 || entry.i >= items.length || entries.has(entry.i)) {
+      failValidation('item indexes must be unique valid input indexes')
+    }
+    if (typeof entry.usdaQuery !== 'string' || !entry.usdaQuery.trim() || entry.usdaQuery.length > 120) {
+      failValidation('usdaQuery must be a non-empty string of at most 120 characters')
+    }
+    if (!['main', 'side', 'pantry'].includes(entry.role)) failValidation('role must be main, side, or pantry')
+    entries.set(entry.i, entry)
+  }
+  if (entries.size !== items.length) failValidation('item indexes are incomplete')
+  return entries
+}
+
+async function parseCapacityItems(items, apiKey, signal) {
+  const prompt = `Estimate the edible amount in grams for each whole grocery-list item, and estimate its calories per 100 g. Return only JSON shaped exactly like {"items":[{"i":0,"usdaQuery":"chicken thigh","grams":450,"kcalPer100g":209,"role":"main"}]}. Include exactly one entry per input index, retaining its input index. usdaQuery must be a plain generic USDA FoodData Central search name. Use role "main" for foods that commonly form the bulk of a meal, "side" for secondary foods, and "pantry" only for oil, sugar, dry spices, sauces, condiments, stock cubes, or salt. Fresh garlic, onions, lemon, produce, meat, fish, eggs, dairy, grains, and other edible grocery foods are not pantry items. Convert package quantities, counts, cups, bunches, and culturally specific foods to a realistic edible grams estimate. If the quantity is missing, estimate a typical purchasable amount. Input: ${JSON.stringify(items.map((name, i) => ({ i, name })))}`
+
+  const request = async (model) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const generationConfig = {
+      responseMimeType: 'application/json',
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+    }
+    if (model.startsWith('gemini-3.')) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'minimal' }
+    } else if (model.startsWith('gemini-2.5')) {
+      generationConfig.temperature = 0
+      generationConfig.thinkingConfig = { thinkingBudget: 0 }
+    }
+    let response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: 'Return only valid JSON with no markdown or commentary. Follow the requested schema exactly.' }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig,
+        }),
+        signal: AbortSignal.any([
+          ...(signal ? [signal] : []),
+          AbortSignal.timeout(GEMINI_ATTEMPT_TIMEOUT_MS),
+        ]),
+      })
+    } catch (cause) {
+      if (signal?.aborted) throw new Error('Gemini request aborted', { cause })
+      if (cause?.name === 'TimeoutError') {
+        throw new Error(`Gemini request timed out after ${GEMINI_ATTEMPT_TIMEOUT_MS / 1000} seconds`, { cause })
+      }
+      throw new Error('Gemini network request failed', { cause })
+    }
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      const error = new Error(`Gemini HTTP ${response.status}: ${shortErrorBody(body, apiKey, prompt) || 'request failed'}`)
+      error.retryable = GEMINI_RETRY_STATUSES.has(response.status)
+      throw error
+    }
+    let data
+    try {
+      data = await response.json()
+    } catch {
+      throw new Error('Gemini response handling failed: finishReason=missing; JSON parsed=no; validation=valid response JSON required')
+    }
+    return {
+      entries: parseCapacityGeminiResponse(data, items),
+      model: data?.modelVersion || model,
+    }
+  }
+  const requestWithRetry = async (model) => {
+    try {
+      return await request(model)
+    } catch (error) {
+      if (signal?.aborted || !error.retryable) throw error
+    }
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, 1500)
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer)
+        reject(new Error('Gemini request aborted'))
+      }, { once: true })
+    })
+    return request(model)
+  }
+
+  const primaryModel = process.env.GEMINI_USDA_MODEL || 'gemini-3.1-flash-lite'
+  const fallbackModel = process.env.GEMINI_USDA_FALLBACK_MODEL || 'gemini-3.5-flash'
+  const startedAt = performance.now()
+  try {
+    const result = await requestWithRetry(primaryModel)
+    return { ...result, durationMs: Math.round(performance.now() - startedAt) }
+  } catch (error) {
+    if (signal?.aborted) throw error
+  }
+  const result = await requestWithRetry(fallbackModel)
+  return { ...result, durationMs: Math.round(performance.now() - startedAt) }
+}
+
+function likelyFoodRole(name) {
+  const normalized = normalizeQuery(name)
+  if (/\b(powder|dried spice|seasoning|stock cube|maggi|oil|sauce|salt|sugar|condiment)\b/.test(normalized)) return null
+  if (/\b(egg|chicken|turkey|tuna|salmon|fish|shrimp|crayfish|stockfish|beef|pork|cheese|cheddar|yogurt|milk|cottage cheese|egusi|garri|rice|pasta|spaghetti|tortilla|bread|oats|bean|yam|potato)\b/.test(normalized)) return 'main'
+  if (/\b(garlic|onion|lemon|tomato|broccoli|spinach|pepper|tatashe|ugu|plantain|banana|avocado|cucumber|carrot|blueberr|strawberr|orange|sweet potato|vegetable)\b/.test(normalized)) return 'side'
+  return null
+}
+
+function plausibleCaloriesForFood(name, calories) {
+  const normalized = normalizeQuery(name)
+  if (/\b(egg|eggs)\b/.test(normalized)) return calories >= 80 && calories <= 400
+  if (/\b(chicken|turkey|tuna|salmon|fish|shrimp|crayfish|stockfish|beef|pork)\b/.test(normalized)) {
+    return calories >= 50 && calories <= 650
+  }
+  if (/\b(spinach|ugu|waterleaf|lettuce)\b/.test(normalized)) return calories >= 5 && calories <= 100
+  if (/\b(egusi|garri|rice|pasta|spaghetti|oats|flour|grain)\b/.test(normalized)) {
+    return calories >= 100 && calories <= 650
+  }
+  if (/\b(avocado)\b/.test(normalized)) return calories >= 50 && calories <= 350
+  if (/\b(cheese|cheddar|yogurt|milk|cottage cheese)\b/.test(normalized)) return calories >= 20 && calories <= 600
+  return true
+}
+
+function applyCapacityShareCap(items) {
+  const positive = items.filter((item) => item.grams > 0 && item.kcalPer100g > 0)
+  // Fewer than three positive items cannot satisfy a 40% share cap without zeroing the list.
+  if (positive.length < 3) return
+  const contributions = positive.map((item) => item.grams * item.kcalPer100g / 100)
+  const totalAtCap = (cap) => contributions.reduce((sum, contribution) => sum + Math.min(contribution, cap), 0)
+  let low = 0
+  let high = Math.max(...contributions)
+  for (let iteration = 0; iteration < 60; iteration += 1) {
+    const cap = (low + high) / 2
+    if (cap <= 0.4 * totalAtCap(cap)) low = cap
+    else high = cap
+  }
+  positive.forEach((item, index) => {
+    const originalCalories = contributions[index]
+    const cappedCalories = Math.min(originalCalories, low)
+    if (cappedCalories < originalCalories) {
+      item.kcalPer100g = cappedCalories * 100 / item.grams
+    }
+  })
+}
+
+export async function estimateGroceryCapacity(items, options = {}) {
+  const signal = options && typeof options === 'object' ? options.signal : undefined
+  const geminiApiKey = options.geminiApiKey || process.env.GEMINI_API_KEY
+  const usdaApiKey = options.usdaApiKey || process.env.USDA_API_KEY
+  if (!Array.isArray(items) || items.length > 60 || items.some((item) =>
+    typeof item !== 'string' || !item.trim() || item.length > 120,
+  )) {
+    return { ok: false, totalKcal: 0, items: [] }
+  }
+  if (!geminiApiKey) return { ok: false, totalKcal: 0, items: [] }
+
+  try {
+    const { entries } = await parseCapacityItems(items, geminiApiKey, signal)
+    const output = await mapWithConcurrency(items, USDA_CONCURRENCY, async (name, i) => {
+      const parsed = entries.get(i)
+      let grams = parsed.grams
+      let kcalPer100g = parsed.kcalPer100g
+      let role = parsed.role
+      if (role === 'pantry') role = likelyFoodRole(name) || role
+      let source = 'estimate'
+      const validGrams = Number.isFinite(grams) && grams >= 0 && grams <= 20000
+      const validCalories = Number.isFinite(kcalPer100g) && kcalPer100g >= 0 && kcalPer100g <= 900
+      if (!validGrams || !validCalories) {
+        role = 'pantry'
+        if (!validGrams) grams = 0
+        if (!validCalories) kcalPer100g = 0
+      }
+
+      if (role !== 'pantry' && validGrams && validCalories && grams > 0) {
+        const query = normalizeQuery(parsed.usdaQuery)
+        let cached = estimateMemoryCache.get(query)
+        if (cached === undefined) {
+          cached = await readPersistentCache(query, signal)
+          if (cached !== undefined) estimateMemoryCache.set(query, cached)
+        }
+        if (cached?.source === 'estimate' && Number.isFinite(cached.nutrients?.calories)) {
+          kcalPer100g = cached.nutrients.calories
+        } else if (cached?.nutrients && Number.isFinite(cached.nutrients.calories)) {
+          if (cached.nutrients.calories >= 0 && cached.nutrients.calories <= 900) {
+            if ((cached.nutrients.calories > 0 || kcalPer100g === 0)
+              && plausibleCaloriesForFood(name, cached.nutrients.calories)) {
+              kcalPer100g = cached.nutrients.calories
+              source = 'usda'
+            }
+          } else {
+            role = 'pantry'
+            kcalPer100g = 0
+          }
+        } else if (cached === undefined && usdaApiKey) {
+          try {
+            const food = await lookupFood(parsed.usdaQuery, usdaApiKey, signal)
+            if (food?.nutrients && Number.isFinite(food.nutrients.calories)) {
+              if (food.nutrients.calories >= 0 && food.nutrients.calories <= 900) {
+                if ((food.nutrients.calories > 0 || kcalPer100g === 0)
+                  && plausibleCaloriesForFood(name, food.nutrients.calories)) {
+                  kcalPer100g = food.nutrients.calories
+                  source = 'usda'
+                }
+                estimateMemoryCache.set(query, food)
+              } else {
+                role = 'pantry'
+                kcalPer100g = 0
+              }
+            } else {
+              estimateMemoryCache.set(query, null)
+            }
+          } catch {
+            // A failed USDA lookup falls back to the Gemini estimate.
+          }
+        }
+      }
+
+      if (role === 'pantry') kcalPer100g = 0
+      if (source === 'estimate' && role !== 'pantry') {
+        const query = normalizeQuery(parsed.usdaQuery)
+        estimateMemoryCache.set(query, {
+          source: 'estimate',
+          description: 'nutrition estimate',
+          nutrients: { calories: kcalPer100g },
+        })
+        await writeEstimateCache(query, kcalPer100g, signal)
+      }
+      return { name, grams, kcalPer100g, source, role }
+    })
+    applyCapacityShareCap(output)
+    const totalKcal = output.reduce((total, item) =>
+      total + (item.role === 'pantry' ? 0 : item.grams * item.kcalPer100g / 100), 0)
+    return { totalKcal, items: output, ok: true }
+  } catch {
+    return { ok: false, totalKcal: 0, items: [] }
+  }
+}
+
 async function mapWithConcurrency(values, limit, callback) {
   const results = new Array(values.length)
   let nextIndex = 0
@@ -252,7 +539,7 @@ async function mapWithConcurrency(values, limit, callback) {
       const index = nextIndex
       nextIndex += 1
       if (index >= values.length) return
-      results[index] = await callback(values[index])
+      results[index] = await callback(values[index], index)
     }
   })
   await Promise.all(workers)
