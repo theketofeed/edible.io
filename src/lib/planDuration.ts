@@ -1,3 +1,5 @@
+import { getGroceryQuantityMultiplier } from '../utils/grocery'
+
 export type PlanDurationOptions = {
   autoDays: number
   maxDays: number
@@ -5,10 +7,14 @@ export type PlanDurationOptions = {
   options: Array<{ days: number; available: boolean }>
 }
 
-export function getPlanDurationOptions(itemCount: number, servings: number): PlanDurationOptions {
-  const safeItemCount = Math.max(0, Math.floor(itemCount))
+const MEALS_PER_GROCERY_ITEM = 4
+
+export function getPlanDurationOptions(itemCountOrItems: number | readonly string[], servings: number): PlanDurationOptions {
+  const safeItemCount = typeof itemCountOrItems === 'number'
+    ? Math.max(0, Math.floor(itemCountOrItems))
+    : itemCountOrItems.reduce((total, item) => total + getGroceryQuantityMultiplier(item), 0)
   const safeServings = Math.max(1, Math.floor(servings))
-  const normalizedCapacity = safeItemCount * 4 / safeServings
+  const normalizedCapacity = safeItemCount * MEALS_PER_GROCERY_ITEM / safeServings
 
   const autoDays = normalizedCapacity >= 26
     ? 7

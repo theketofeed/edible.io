@@ -10,7 +10,7 @@ export default function GroceryReviewList({ items, onRemoveItem, className = '' 
   if (items.length === 0) return null
 
   return (
-    <div className={`border-t border-gray-200/70 pt-4 ${className}`}>
+    <div className={`min-w-0 max-w-full border-t border-gray-200/70 pt-4 ${className}`}>
       <div className="flex items-center gap-2 mb-3">
         <Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />
         <p className="text-sm font-bold text-gray-900">
@@ -21,9 +21,9 @@ export default function GroceryReviewList({ items, onRemoveItem, className = '' 
         {items.map((item, index) => (
           <span
             key={`${item}-${index}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 py-1 pl-2.5 pr-1.5 text-xs font-medium text-gray-800"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 py-1 pl-2.5 pr-1.5 text-xs font-medium text-gray-800"
           >
-            <span>{item}</span>
+            <span className="min-w-0 break-words">{item}</span>
             <button
               type="button"
               onClick={() => onRemoveItem(index)}

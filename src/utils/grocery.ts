@@ -188,6 +188,22 @@ function parseQuantity(value: string): string | null {
 	return `${amount}${unit ? ` ${unit}` : ''}`
 }
 
+function quantityToCapacity(value: string): number {
+	const match = value.trim().match(/^(\d+(?:[.,]\d+)?)\s*(kg|g|lbs?|lb|oz|ct|count|each|ea|gal|gallons?|ml|l|liters?|litres?|cans?|packs?|dozen)?$/i)
+	if (!match) return 1
+
+	const amount = Number(match[1].replace(',', '.'))
+	const unit = match[2]?.toLowerCase()
+	if (!Number.isFinite(amount) || amount <= 0) return 1
+
+	if (unit === 'oz') return amount / 16
+	if (unit === 'kg') return amount * 2.2046226218
+	if (unit === 'g') return amount / 453.59237
+	if (unit === 'ml') return amount / 1000
+	if (unit === 'dozen') return amount * 12
+	return amount
+}
+
 function separateQuantity(value: string): { name: string; suffix: string } {
 	const parenthetical = value.match(/^(.+?)\s+(\([^()]*\))$/)
 	if (parenthetical) {
@@ -210,6 +226,16 @@ function separateQuantity(value: string): { name: string; suffix: string } {
 	}
 
 	return { name: value, suffix: '' }
+}
+
+export function getGroceryQuantityMultiplier(value: string): number {
+	const { suffix } = separateQuantity(value)
+	const quantity = suffix.match(/^\s*\(([^)]+)\)$/)?.[1]
+	if (!quantity) return 1
+
+	const normalized = parseQuantity(quantity)
+	if (!normalized) return 1
+	return quantityToCapacity(normalized)
 }
 
 export function humanReadableWeight(quantity: string | number): string {

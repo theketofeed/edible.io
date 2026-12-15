@@ -14,6 +14,37 @@ describe('getPlanDurationOptions', () => {
     expect(getPlanDurationOptions(8, 6).availableDays).toEqual([3])
   })
 
+  it('keeps 5 days available at the 12-item, six-serving threshold', () => {
+    expect(getPlanDurationOptions(Array(12).fill('Grocery item'), 6)).toMatchObject({
+      autoDays: 2,
+      maxDays: 5,
+      availableDays: [3, 5],
+    })
+  })
+
+  it('uses grocery quantities when calculating plan capacity', () => {
+    const receiptItems = [
+      '3 lb Chicken Thighs',
+      '19.2 oz Ground Turkey',
+      '12 ct Eggs',
+      '32 oz Spaghetti',
+      '2 Black Beans',
+      '2 Diced Tomatoes',
+      '1 Tomato Sauce',
+      '3 lb Yellow Onions',
+      '3 Garlic',
+      '2 Frozen Broccoli',
+      '1 Shredded Cheddar',
+      '10 ct Flour Tortillas',
+    ]
+
+    expect(getPlanDurationOptions(receiptItems, 6)).toMatchObject({
+      autoDays: 7,
+      maxDays: 7,
+      availableDays: [3, 5, 7],
+    })
+  })
+
   it('supports longer plans when the grocery list and servings can support them', () => {
     expect(getPlanDurationOptions(16, 4)).toMatchObject({
       autoDays: 5,

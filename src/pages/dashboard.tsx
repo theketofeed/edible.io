@@ -1590,7 +1590,7 @@ function Generate({
   const [hov, setHov] = useState<number | null>(null)
   const [inputMode, setInputMode] = useState<'receipt' | 'typed'>('typed')
   const [planDays, setPlanDays] = useState<number | 'auto'>('auto')
-  const durationOptions = getPlanDurationOptions(groceryItems.length, servings)
+  const durationOptions = getPlanDurationOptions(groceryItems, servings)
   const autoDays = durationOptions.autoDays
   const availableDays = durationOptions.availableDays
   const clampedPlanDays = planDays === 'auto' ? 'auto' : Math.min(planDays, durationOptions.maxDays)
@@ -1598,7 +1598,7 @@ function Generate({
   const diets: DietKey[] = ["Balanced", "Keto", "Vegan", "High-Protein", "Mediterranean", "Vegetarian", "Paleo", "Low-Carb"]
 
   const handleServingsChange = (nextServings: number) => {
-    const nextDurationOptions = getPlanDurationOptions(groceryItems.length, nextServings)
+    const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings)
     if (planDays !== 'auto' && planDays > nextDurationOptions.maxDays) {
       showToast('info', `${planDays}-day plans need more groceries or fewer servings.`)
     }
