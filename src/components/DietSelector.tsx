@@ -65,7 +65,7 @@ const DietButton = memo(function DietButton({
 			onClick={handleClick}
 			disabled={disabled}
 			className={`
-				flex flex-row items-center gap-2.5
+				flex shrink-0 flex-row items-center gap-2.5
 				px-4 py-2.5 ${compact ? '' : 'md:px-5 md:py-3'}
 				rounded-full border transition-all duration-300
 				${disabled ? (dimDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-not-allowed') : 'cursor-pointer hover:-translate-y-0.5'}
