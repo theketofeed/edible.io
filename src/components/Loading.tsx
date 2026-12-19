@@ -54,6 +54,7 @@ const Loading = memo(function Loading({
   const [msgVisible, setMsgVisible] = useState(true)
   const [displayPct, setDisplayPct] = useState(STEPS[0].pct)
   const [progressStep, setProgressStep] = useState(0)
+  const [previewStep, setPreviewStep] = useState(0)
   const [gameOpen, setGameOpen] = useState(false)
   const [promptVisible, setPromptVisible] = useState(false)
   const [showPlayLink, setShowPlayLink] = useState(false)
@@ -115,6 +116,14 @@ const Loading = memo(function Loading({
   }, [compact])
 
   useEffect(() => {
+    if (!storyPreview || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const timer = window.setInterval(() => {
+      setPreviewStep(previous => (previous + 1) % STEPS.length)
+    }, 4200)
+    return () => window.clearInterval(timer)
+  }, [storyPreview])
+
+  useEffect(() => {
     if (!allowPlayWhileWaiting || planReady || generationComplete) return
     const timer = window.setTimeout(() => setPromptVisible(true), 3000)
     return () => window.clearTimeout(timer)
@@ -137,9 +146,11 @@ const Loading = memo(function Loading({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [promptVisible])
 
-  const activeStep = Math.min(Math.max(step ?? 0, progressStep), STEPS.length - 1)
+  const activeStep = storyPreview
+    ? previewStep
+    : Math.min(Math.max(step ?? 0, progressStep), STEPS.length - 1)
   const current = STEPS[activeStep]
-  const artSize = compact ? 154 : 230
+  const artSize = storyPreview ? 176 : compact ? 154 : 210
   const openGame = () => {
     setPromptVisible(false)
     setShowPlayLink(true)
@@ -151,6 +162,9 @@ const Loading = memo(function Loading({
     setGameOpen(false)
     if (!planReady) setShowPlayLink(true)
     onGameOpenChange?.(false)
+    window.requestAnimationFrame(() => {
+      containerRef.current?.scrollIntoView({ behavior: 'instant', block: 'center' })
+    })
   }
 
   // Fade message on step change
@@ -164,6 +178,7 @@ const Loading = memo(function Loading({
 
   // Creep the progress bar forward while waiting, snap on real step change
   useEffect(() => {
+    if (storyPreview) return
     if (creepRef.current) clearInterval(creepRef.current)
 
     // Snap to the real step's starting pct immediately
@@ -190,13 +205,12 @@ const Loading = memo(function Loading({
     return () => {
       if (creepRef.current) clearInterval(creepRef.current)
     }
-  }, [activeStep])
+  }, [activeStep, storyPreview])
 
   return (
     <div
       ref={containerRef}
-      className={`flex flex-col items-center justify-center ${compact ? 'h-full min-h-0 px-3' : 'min-h-[80vh] px-4'}`}
-      style={!compact ? { background: '#faf7ff' } : undefined}
+      className={`flex flex-col items-center justify-center ${compact ? 'h-full min-h-0 px-3' : 'min-h-[80vh] px-4 max-[639px]:px-2'}`}
     >
       <style>{`
         @keyframes loader-toss {
@@ -219,7 +233,8 @@ const Loading = memo(function Loading({
         }
         @keyframes loader-draw { to { stroke-dashoffset: 0; } }
         @keyframes loader-pop { to { transform: scale(1); } }
-        .loader-art { position: absolute; inset: 0; margin: auto; opacity: 0; transform: scale(.92); transition: opacity .45s, transform .45s; overflow: visible; }
+        @keyframes loader-progress-loop { to { width: 100%; } }
+        .loader-art { position: absolute; inset: 0; width: 100%; height: 100%; margin: auto; opacity: 0; transform: scale(.92); transition: opacity .45s, transform .45s; overflow: visible; }
         .loader-art.is-active { opacity: 1; transform: none; }
         .loader-pan { transform-origin: 205px 120px; }
         .loader-art--meals.is-active .loader-pan { animation: loader-pan 1.5s infinite; }
@@ -232,6 +247,7 @@ const Loading = memo(function Loading({
         .loader-art--done.is-active .loader-fill { animation: loader-pop .5s .6s cubic-bezier(.3,1.6,.5,1) forwards; }
         .loader-art--done.is-active .loader-tick { animation: loader-draw .45s .95s ease-out forwards; }
         .progress-fill { transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+        .progress-fill--loop { width: 0%; animation: loader-progress-loop 12.6s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
           .loader-art, .progress-fill, .loader-message { transition: none; }
           .loader-art--meals.is-active .loader-pan, .loader-food,
@@ -242,12 +258,13 @@ const Loading = memo(function Loading({
           .loader-art--recipes.is-active .loader-line { stroke-dashoffset: 0; opacity: 1; }
           .loader-art--done .loader-ring, .loader-art--done .loader-tick { stroke-dashoffset: 0; }
           .loader-art--done .loader-fill { transform: scale(1); }
+          .progress-fill--loop { animation: none; width: 100%; }
         }
       `}</style>
 
-      <div className={`relative flex flex-col items-center w-full h-full mx-auto ${compact ? 'justify-center gap-5 px-4 py-3 bg-transparent border-0 shadow-none' : 'bg-white rounded-[32px] shadow-[0_20px_60px_rgba(107,33,168,0.10)] p-6 sm:p-8 gap-5 max-w-[90vw] sm:max-w-sm'}`}>
+      <div className={`relative flex flex-col items-center w-full h-full mx-auto ${compact ? 'justify-center gap-5 max-[639px]:gap-3 px-4 py-3 max-[639px]:px-3 max-[639px]:py-2 bg-transparent border-0 shadow-none' : 'bg-white rounded-[32px] shadow-[0_20px_60px_rgba(107,33,168,0.10)] p-6 max-[639px]:p-4 sm:p-8 gap-5 max-[639px]:gap-5 max-w-[97vw] sm:max-w-sm'}`}>
 
-        <div className="relative shrink-0" style={{ width: artSize, height: artSize }} aria-hidden="true">
+        <div className={`relative shrink-0 ${storyPreview ? 'w-[160px] h-[160px] max-[639px]:w-[110px] max-[639px]:h-[110px]' : compact ? 'w-[154px] h-[154px] max-[639px]:w-[100px] max-[639px]:h-[100px]' : 'w-[210px] h-[210px] max-[639px]:w-[150px] max-[639px]:h-[150px]'}`} aria-hidden="true">
           <svg className={`loader-art loader-art--meals${activeStep === 0 ? ' is-active' : ''}`} viewBox="0 0 230 230" width={artSize} height={artSize}>
             <g className="loader-pan"><image href="/game/pan-empty.webp" x="5" y="117.1" width="220" height="104.9" /></g>
             <g transform="translate(41.8 173.2)"><g className="loader-food" style={{ '--toss-rotation': '-300deg', '--toss-height': '-92px' } as React.CSSProperties}><image href="/game/broccoli.webp" x="-23" y="-23" width="46" height="46" /></g></g>
@@ -277,41 +294,31 @@ const Loading = memo(function Loading({
         </div>
 
         {/* Title + step message */}
-        <div className="text-center space-y-2.5 w-full">
-          <h3 className="text-xl md:text-[25px] font-bold text-gray-900 tracking-tight leading-tight">
-            {storyPreview ? 'AI is building your plan' : 'Generating your meal plan'}
+        <div className={`text-center w-full ${storyPreview ? 'space-y-6 max-[639px]:space-y-5' : 'space-y-4 max-[639px]:space-y-5'}`}>
+          <h3 className={`${storyPreview ? 'text-lg' : 'text-xl md:text-[25px]'} font-bold text-gray-900 tracking-tight leading-tight`}>
+            Generating your meal plan
           </h3>
-          {storyPreview ? (
-            <p className="text-sm text-gray-400 font-medium">
-              Turning your groceries into meals
-            </p>
-          ) : (
-            <>
-              <p
-                className="loader-message text-sm text-gray-400 font-semibold h-5 transition-all duration-300"
-                style={{
-                  opacity: msgVisible ? 1 : 0,
-                  transform: msgVisible ? 'translateY(0)' : 'translateY(4px)',
-                }}
-              >
-                {current.message}
-              </p>
-              <p className="block text-sm text-gray-400/70 font-medium mt-1">
-                Hang tight. This can take a minute. Your meal plan will be ready soon.
-              </p>
-            </>
-          )}
+          <p
+            className={`loader-message ${storyPreview ? 'text-[13px]' : 'text-sm'} text-gray-400 font-semibold h-5 transition-all duration-300`}
+            style={{
+              opacity: msgVisible ? 1 : 0,
+              transform: msgVisible ? 'translateY(0)' : 'translateY(4px)',
+            }}
+          >
+            {current.message}
+          </p>
+          <p className={`${storyPreview ? 'text-[12px] leading-snug' : 'text-sm leading-relaxed'} text-gray-400/70 font-medium`}>
+            Hang tight. This can take a minute. Your meal plan will be ready soon.
+          </p>
         </div>
 
         {/* Progress bar: creeps forward in real time */}
-        {!storyPreview && (
-          <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
-            <div
-              className="progress-fill h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-600"
-              style={{ width: `${displayPct}%` }}
-            />
-          </div>
-        )}
+        <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
+          <div
+            className={`progress-fill h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-600${storyPreview ? ' progress-fill--loop' : ''}`}
+            style={storyPreview ? undefined : { width: `${displayPct}%` }}
+          />
+        </div>
 
         {allowPlayWhileWaiting && showPlayLink && !planReady && !generationComplete && (
           <button
@@ -345,7 +352,7 @@ const Loading = memo(function Loading({
           >
             <img className="mx-auto mb-4 h-auto w-44 max-w-full object-contain" src="/game/basket.webp" alt="" aria-hidden="true" />
             <h2 id="play-waiting-title" className="text-2xl font-bold tracking-tight text-[#261b30]">Play while you wait?</h2>
-            <p className="mb-6 mt-3 text-[15px] leading-relaxed text-[#746a7d]">Catch some groceries while we cook up your plan.</p>
+            <p className="mb-6 mt-3 text-[15px] leading-relaxed text-[#746a7d]">Catch the groceries, dodge the junk. Your plan will be ready before you lose a life.</p>
             <button
               ref={promptPlayButtonRef}
               className="play-waiting-button mb-3 min-h-[52px] w-full rounded-[17px] bg-purple-700 px-5 py-3 text-[15px] font-bold text-white shadow-[0_9px_24px_rgba(126,34,206,0.22)] transition-transform hover:bg-purple-800 active:scale-[0.975] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"

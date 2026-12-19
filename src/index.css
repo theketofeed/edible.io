@@ -121,6 +121,16 @@ body {
 	}
 }
 
+@media (max-width: 639px) {
+	html {
+		overflow-x: clip;
+	}
+
+	.recipe-detail-hero {
+		width: 100vw;
+	}
+}
+
 /* PDF page behaviour and export styling */
 .pdf-export-container {
     min-height: 100vh;

@@ -600,9 +600,9 @@ Made with Edible`
                 Skip to recipe content
             </a>
 
-            {/* Pinned controls over the edge-to-edge recipe image */}
-            <div className="sticky top-0 z-30 h-0 pointer-events-none">
-                <div className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 flex items-start justify-between gap-2 sm:gap-4 pointer-events-none">
+            {/* Mobile controls stay over the image; desktop controls flow below the site navigation. */}
+            <div className="sticky top-0 z-30 h-0 pointer-events-none sm:static sm:mt-6 sm:h-auto">
+                <div className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 flex items-start justify-between gap-2 sm:gap-4 pointer-events-none sm:relative sm:items-center">
                     <button
                         onClick={onBack}
                         aria-label="Back to meal plan"
@@ -612,10 +612,10 @@ Made with Edible`
                         <span className="hidden sm:inline text-[13px]">{backLabel || "Back"}</span>
                     </button>
 
-                    <div className="hidden sm:flex items-center gap-2 pointer-events-auto">
+                    <div className="hidden sm:flex sm:absolute sm:left-1/2 sm:top-4 sm:-translate-x-1/2 items-center gap-2 pointer-events-auto">
                         <button
                             onClick={() => setIsCookingModeOpen(true)}
-                            className="flex items-center gap-1.5 h-10 px-3 sm:px-4 bg-white/75 backdrop-blur-md text-gray-900 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 active:scale-95 transition-all duration-300 group"
+                            className="flex items-center gap-1.5 h-11 px-3 sm:px-4 bg-white/75 backdrop-blur-md text-gray-900 rounded-full font-bold shadow-[0_4px_18px_rgba(0,0,0,0.14)] border border-white/60 hover:bg-white/90 active:scale-95 transition-all duration-300 group"
                         >
                             <ChefHat className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             <span className="text-[13px] sm:text-[14px]">Enter Cooking Mode</span>
@@ -709,7 +709,7 @@ Made with Edible`
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.1, duration: 0.4 }}
-                    className="bg-white rounded-none sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12"
+                    className="recipe-detail-hero bg-white rounded-none sm:rounded-[2.5rem] shadow-[0_8px_30px_rgba(0,0,0,0.03)] overflow-hidden mb-6 sm:mb-8 md:mb-12"
                 >
                     {/* Food Image Hero */}
                     <div className="h-[270px] sm:h-[340px] md:h-[420px] bg-purple-100 flex items-center justify-center relative group">

@@ -184,9 +184,9 @@ export function StepScreen({ step, previewDays }: { step: number; previewDays: S
 	if (step === 2) return <DietSelectorPreview />
 	if (step === 3)
 		return (
-			<div className="h-full w-full flex items-center justify-center bg-purple-50 px-4 py-12">
-				<div className="w-full h-[72%] rounded-3xl bg-white border border-purple-100 shadow-[0_12px_32px_rgba(124,58,237,0.12)] overflow-hidden">
-					<Loading step={0} compact storyPreview />
+			<div className="h-full w-full flex items-center justify-center bg-purple-50 px-3 py-8">
+				<div className="w-full h-[84%] rounded-3xl bg-white border border-purple-100 shadow-[0_12px_32px_rgba(124,58,237,0.12)] overflow-hidden">
+					<Loading compact storyPreview />
 				</div>
 			</div>
 		)
