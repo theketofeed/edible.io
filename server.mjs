@@ -113,39 +113,6 @@ function pruneCapacityCache(now = Date.now()) {
   }
 }
 
-app.post('/api/estimate-capacity', capacityLimiter, async (req, res) => {
-  const items = req.body?.items
-  if (!Array.isArray(items) || items.length > 60 || items.some((item) =>
-    typeof item !== 'string' || !item.trim() || item.length > 120,
-  )) {
-    return res.status(400).json({ ok: false, error: 'items must be an array of at most 60 non-empty strings, each at most 120 characters' })
-  }
-  if (items.length === 0) return res.json({ ok: true, totalKcal: 0, items: [] })
-
-  pruneCapacityCache()
-  const hash = crypto.createHash('sha256').update(JSON.stringify(normalizedCapacityList(items))).digest('hex')
-  const cached = capacityCache.get(hash)
-  if (cached) return res.json(cached.result)
-
-  try {
-    const result = await estimateGroceryCapacity(items)
-    if (!result.ok) return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
-    const response = {
-      ok: true,
-      totalKcal: result.totalKcal,
-      items: result.items.map((item) => ({
-        name: item.name,
-        kcal: item.role === 'pantry' ? 0 : item.grams * item.kcalPer100g / 100,
-        tag: item.tag,
-      })),
-    }
-    capacityCache.set(hash, { result: response, expiresAt: Date.now() + CAPACITY_CACHE_TTL_MS })
-    return res.json(response)
-  } catch {
-    return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
-  }
-})
-
 const PLAN_PROGRESS_TTL_MS = 5 * 60 * 1000
 const PLAN_PROGRESS_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const planProgress = new Map()
@@ -238,6 +205,39 @@ const rawBodyParser = express.raw({ type: 'application/json' })
 app.use('/api/webhooks', rawBodyParser)
 app.use(express.json({ limit: '25mb' }))
 app.use(express.urlencoded({ limit: '25mb', extended: true }))
+
+app.post('/api/estimate-capacity', capacityLimiter, async (req, res) => {
+  const items = req.body?.items
+  if (!Array.isArray(items) || items.length > 60 || items.some((item) =>
+    typeof item !== 'string' || !item.trim() || item.length > 120,
+  )) {
+    return res.status(400).json({ ok: false, error: 'items must be an array of at most 60 non-empty strings, each at most 120 characters' })
+  }
+  if (items.length === 0) return res.json({ ok: true, totalKcal: 0, items: [] })
+
+  pruneCapacityCache()
+  const hash = crypto.createHash('sha256').update(JSON.stringify(normalizedCapacityList(items))).digest('hex')
+  const cached = capacityCache.get(hash)
+  if (cached) return res.json(cached.result)
+
+  try {
+    const result = await estimateGroceryCapacity(items)
+    if (!result.ok) return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
+    const response = {
+      ok: true,
+      totalKcal: result.totalKcal,
+      items: result.items.map((item) => ({
+        name: item.name,
+        kcal: item.role === 'pantry' ? 0 : item.grams * item.kcalPer100g / 100,
+        tag: item.tag,
+      })),
+    }
+    capacityCache.set(hash, { result: response, expiresAt: Date.now() + CAPACITY_CACHE_TTL_MS })
+    return res.json(response)
+  } catch {
+    return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
+  }
+})
 
 // ─── Shared-secret guard for server-to-server webhook routes ────────────────
 // Senders (Supabase Database Webhooks / cron) must include the header
