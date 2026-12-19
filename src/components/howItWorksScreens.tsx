@@ -27,7 +27,7 @@ export const STORY_STEPS: StoryStep[] = [
 		number: '03',
 		label: 'GENERATE',
 		title: 'AI builds your plan',
-		description: 'Edible turns your groceries into a personalized meal plan in seconds, with zero food waste.',
+		description: 'Edible creates meals from your groceries, tailored to your diet, servings, and plan length.',
 	},
 	{
 		number: '04',
@@ -63,16 +63,25 @@ export type StoryPreviewDays = typeof STATIC_PREVIEW_DAYS
 function DietSelectorPreview() {
 	const previewDiet: DietType = 'Balanced'
 	return (
-		<div className="h-full w-full overflow-hidden bg-white px-7 pt-10 pb-6">
-			<div className="origin-top-left" style={{ width: '133.33%', transform: 'scale(0.75)' }}>
+		<div className="h-full w-full overflow-hidden bg-white px-7 pt-14 pb-6">
+			<div className="origin-top-left" style={{ width: '125%', transform: 'scale(0.8)' }}>
 				<DietSelector value={previewDiet} onChange={() => undefined} disabled dimDisabled={false} compact />
 				<div className="border-t border-gray-200 pt-4">
-					<h2 className="text-lg font-bold text-gray-900 mb-1.5">Select your plan duration</h2>
-					<p className="text-sm text-gray-500 font-medium mb-3">Choose how long you want your meal plan to last</p>
-					<select disabled value="3" aria-label="Plan duration" className="w-full px-3.5 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-white disabled:bg-white disabled:text-gray-900 disabled:opacity-100">
-						<option value="3">3 days</option>
-					</select>
-					<p className="text-xs text-gray-400 font-medium mt-2">Add more items to your list to unlock longer plans</p>
+					<div className="grid grid-cols-2 gap-3">
+						<label className="block min-w-0 text-xs font-bold text-gray-500">
+							Plan length
+							<select disabled value="3" aria-label="Plan length" className="mt-1.5 w-full min-w-0 px-3 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-white disabled:bg-white disabled:text-gray-900 disabled:opacity-100">
+								<option value="3">3 days</option>
+							</select>
+						</label>
+						<label className="block min-w-0 text-xs font-bold text-gray-500">
+							Servings
+							<select disabled value="1" aria-label="Servings" className="mt-1.5 w-full min-w-0 px-3 py-2.5 rounded-xl border-2 border-gray-200 text-sm font-semibold text-gray-900 bg-white disabled:bg-white disabled:text-gray-900 disabled:opacity-100">
+								<option value="1">1</option>
+							</select>
+						</label>
+					</div>
+					<p className="text-xs text-gray-400 font-medium mt-2">Servings apply to every meal</p>
 					<button type="button" disabled className="mt-4 px-6 py-3 rounded-lg text-base font-semibold bg-purple-600 text-white cursor-not-allowed">Generate Plan</button>
 				</div>
 			</div>
@@ -176,8 +185,8 @@ export function StepScreen({ step, previewDays }: { step: number; previewDays: S
 	if (step === 3)
 		return (
 			<div className="h-full w-full flex items-center justify-center bg-purple-50 px-4 py-12">
-				<div className="w-full h-[64%] rounded-3xl bg-white border border-purple-100 shadow-[0_12px_32px_rgba(124,58,237,0.12)] overflow-hidden">
-					<Loading step={1} compact />
+				<div className="w-full h-[72%] rounded-3xl bg-white border border-purple-100 shadow-[0_12px_32px_rgba(124,58,237,0.12)] overflow-hidden">
+					<Loading step={0} compact storyPreview />
 				</div>
 			</div>
 		)

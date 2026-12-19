@@ -35,6 +35,7 @@ const STEPS = [
 const Loading = memo(function Loading({
   step,
   compact = false,
+  storyPreview = false,
   progressId,
   allowPlayWhileWaiting = false,
   planReady = false,
@@ -43,6 +44,7 @@ const Loading = memo(function Loading({
 }: {
   step?: number
   compact?: boolean
+  storyPreview?: boolean
   progressId?: string
   allowPlayWhileWaiting?: boolean
   planReady?: boolean
@@ -277,29 +279,39 @@ const Loading = memo(function Loading({
         {/* Title + step message */}
         <div className="text-center space-y-2.5 w-full">
           <h3 className="text-xl md:text-[25px] font-bold text-gray-900 tracking-tight leading-tight">
-            Generating your meal plan
+            {storyPreview ? 'AI is building your plan' : 'Generating your meal plan'}
           </h3>
-          <p
-            className="loader-message text-sm text-gray-400 font-semibold h-5 transition-all duration-300"
-            style={{
-              opacity: msgVisible ? 1 : 0,
-              transform: msgVisible ? 'translateY(0)' : 'translateY(4px)',
-            }}
-          >
-            {current.message}
-			</p>
-			<p className="block text-sm text-gray-400/70 font-medium mt-1">
-				Hang tight. This can take a minute. Your meal plan will be ready soon.
-			</p>
+          {storyPreview ? (
+            <p className="text-sm text-gray-400 font-medium">
+              Turning your groceries into meals
+            </p>
+          ) : (
+            <>
+              <p
+                className="loader-message text-sm text-gray-400 font-semibold h-5 transition-all duration-300"
+                style={{
+                  opacity: msgVisible ? 1 : 0,
+                  transform: msgVisible ? 'translateY(0)' : 'translateY(4px)',
+                }}
+              >
+                {current.message}
+              </p>
+              <p className="block text-sm text-gray-400/70 font-medium mt-1">
+                Hang tight. This can take a minute. Your meal plan will be ready soon.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Progress bar: creeps forward in real time */}
-        <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
-          <div
-            className="progress-fill h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-600"
-            style={{ width: `${displayPct}%` }}
-          />
-        </div>
+        {!storyPreview && (
+          <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
+            <div
+              className="progress-fill h-full rounded-full bg-gradient-to-r from-purple-500 to-purple-600"
+              style={{ width: `${displayPct}%` }}
+            />
+          </div>
+        )}
 
         {allowPlayWhileWaiting && showPlayLink && !planReady && !generationComplete && (
           <button
