@@ -14,6 +14,7 @@ function geminiResponse(items, overrides = {}) {
               grams: 100,
               kcalPer100g: 100,
               role: 'main',
+              tag: 'other',
               ...overrides[name],
             })),
           }),
@@ -41,6 +42,19 @@ afterEach(() => {
 })
 
 describe('estimateGroceryCapacity', () => {
+  it('keeps valid tags and defaults missing or invalid tags to other', async () => {
+    const items = ['capacity-tag-meat', 'capacity-tag-invalid', 'capacity-tag-missing']
+    vi.stubGlobal('fetch', geminiFetch(items, {
+      'capacity-tag-meat': { tag: 'meat' },
+      'capacity-tag-invalid': { tag: 'not-a-tag' },
+      'capacity-tag-missing': { tag: undefined },
+    }))
+
+    const result = await estimateGroceryCapacity(items, { geminiApiKey: 'test-key' })
+
+    expect(result.items.map(item => item.tag)).toEqual(['meat', 'other', 'other'])
+  })
+
   it('is additive when estimating a list in one request or separate parts', async () => {
     const items = ['capacity-add-a', 'capacity-add-b', 'capacity-add-c', 'capacity-add-d']
     vi.stubGlobal('fetch', geminiFetch(items))

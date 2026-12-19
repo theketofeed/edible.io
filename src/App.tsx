@@ -50,7 +50,7 @@ import Blog from './pages/Blog'
 import JsonLd from './components/JsonLd'
 import Seo from './components/Seo'
 import { SITE_URL } from './lib/seo'
-import { getPlanDurationOptions, usePlanCapacity } from './lib/planDuration'
+import { getDietFilteredTotalKcal, getPlanDurationOptions, usePlanCapacity } from './lib/planDuration'
 import { cleanGroceryList, parseGroceryItem } from './utils/grocery'
 
 const ORGANIZATION_SCHEMA = {
@@ -146,10 +146,11 @@ function MainContent() {
 	const canGenerate = useMemo(() => groceryItems.length > 0, [groceryItems])
 	const { allowed: canGenerateMore } = checkGenerationLimit()
 	const capacity = usePlanCapacity(groceryItems)
+	const dietCapacityKcal = getDietFilteredTotalKcal(capacity.items, diet) ?? capacity.totalKcal
 
 	const durationOptions = useMemo(
-		() => getPlanDurationOptions(groceryItems, servings, capacity.totalKcal),
-		[groceryItems, servings, capacity.totalKcal]
+		() => getPlanDurationOptions(groceryItems, servings, dietCapacityKcal),
+		[groceryItems, servings, dietCapacityKcal]
 	)
 	const autoPlanDays = durationOptions.autoDays
 	const hasHiddenPlanLengths = durationOptions.availableDays.length < 3
@@ -163,13 +164,13 @@ function MainContent() {
 	const effectivePlanDays = clampedPlanDaysSelection === 'auto' ? autoPlanDays : clampedPlanDaysSelection
 
 	const handleServingsChange = useCallback((nextServings: number) => {
-		const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, capacity.totalKcal)
+		const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, dietCapacityKcal)
 		if (planDaysSelection !== 'auto'
 			&& !nextDurationOptions.options.find(option => option.days === planDaysSelection)?.available) {
 			showToast('info', `${planDaysSelection}-day plans need more groceries or fewer servings.`)
 		}
 		setServings(nextServings)
-	}, [groceryItems, capacity.totalKcal, planDaysSelection, showToast])
+	}, [groceryItems, dietCapacityKcal, planDaysSelection, showToast])
 
 	const onItemsDetected = useCallback(async (items: string[], rawText: string) => {
 		setError(null)
@@ -236,7 +237,7 @@ function MainContent() {
 		setSourceText(updatedItems.join(', '))
 	}, [groceryItems])
 
-	const handleGenerate = useCallback(async (daysOverride?: number) => {
+	const handleGenerate = useCallback(async (daysOverride?: number, estimatedMealsOverride?: number | null) => {
 		// Check generation limit
 		const { allowed, remaining } = checkGenerationLimit()
 		if (!allowed) {
@@ -274,6 +275,9 @@ function MainContent() {
 				sourceText,
 				days: daysOverride ?? effectivePlanDays,
 				servings,
+				estimatedMeals: estimatedMealsOverride === undefined
+					? durationOptions.estimatedMeals
+					: estimatedMealsOverride,
 				progressId: nextProgressId,
 				onStep: (step) => setLoadingStep(current => Math.max(current, step)),
 			})
@@ -285,8 +289,7 @@ function MainContent() {
 
 			setResult(plan)
 
-			// PLAN_GENERATED_SUCCESS is already fired inside mealPlanGenerator.ts
-			// with { diet, duration }; no duplicate needed here.
+			// PLAN_GENERATED_SUCCESS is fired inside mealPlanGenerator.ts with generation metadata.
 
 			// Increment generation count for free users AFTER successful generation
 			const newRemaining = await incrementGenerationCount()
@@ -321,7 +324,7 @@ function MainContent() {
 		} finally {
 			if (!keepLoadingForGame) setIsLoading(false)
 		}
-	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, checkGenerationLimit, incrementGenerationCount])
+	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, durationOptions.estimatedMeals, checkGenerationLimit, incrementGenerationCount])
 
 	const handleGameOpenChange = useCallback((open: boolean) => {
 		gameOpenRef.current = open
@@ -652,10 +655,10 @@ function MainContent() {
 					aiUnavailable={aiUnavailable}
 					canGenerateMore={canGenerateMore}
 					result={result}
-					onGenerate={(days) => {
+					onGenerate={(days, estimatedMeals) => {
 						track(Events.GENERATE_PLAN_CLICKED, { retry: false, item_count: groceryItems.length, diet, source: 'dashboard' })
 						if (canGenerateMore) setResult(null)
-						void handleGenerate(days)
+						void handleGenerate(days, estimatedMeals)
 					}}
 					onReset={resetDashboardGenerator}
 					onDownload={triggerDownload}

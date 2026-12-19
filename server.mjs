@@ -130,8 +130,17 @@ app.post('/api/estimate-capacity', capacityLimiter, async (req, res) => {
   try {
     const result = await estimateGroceryCapacity(items)
     if (!result.ok) return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
-    capacityCache.set(hash, { result, expiresAt: Date.now() + CAPACITY_CACHE_TTL_MS })
-    return res.json(result)
+    const response = {
+      ok: true,
+      totalKcal: result.totalKcal,
+      items: result.items.map((item) => ({
+        name: item.name,
+        kcal: item.role === 'pantry' ? 0 : item.grams * item.kcalPer100g / 100,
+        tag: item.tag,
+      })),
+    }
+    capacityCache.set(hash, { result: response, expiresAt: Date.now() + CAPACITY_CACHE_TTL_MS })
+    return res.json(response)
   } catch {
     return res.status(200).json({ ok: false, totalKcal: 0, items: [] })
   }

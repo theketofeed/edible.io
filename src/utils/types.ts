@@ -44,6 +44,7 @@ export interface GenerateMealPlanParams {
 	sourceText: string
 	days?: number
 	servings?: number
+	estimatedMeals?: number | null
 	progressId?: string
 	onStep?: (step: number) => void
 }

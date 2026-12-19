@@ -26,7 +26,7 @@ import UploadArea from "../components/UploadArea"
 import Results from "../components/Results"
 import Loading from "../components/Loading"
 import GroceryReviewList from "../components/GroceryReviewList"
-import { getPlanDurationOptions, usePlanCapacity } from "../lib/planDuration"
+import { getDietFilteredTotalKcal, getPlanDurationOptions, usePlanCapacity } from "../lib/planDuration"
 
 const C = {
   white: "#FFFFFF",
@@ -1572,7 +1572,7 @@ interface GenerateProps {
   aiUnavailable: boolean
   canGenerateMore: boolean
   result: MealPlanResult | null
-  onGenerate: (days: number) => void
+  onGenerate: (days: number, estimatedMeals: number | null) => void
   onReset: () => void
   onDownload: () => void
   setAuthOpen: (open: boolean) => void
@@ -1591,7 +1591,8 @@ function Generate({
   const [inputMode, setInputMode] = useState<'receipt' | 'typed'>('typed')
   const [planDays, setPlanDays] = useState<number | 'auto'>('auto')
   const capacity = usePlanCapacity(groceryItems)
-  const durationOptions = getPlanDurationOptions(groceryItems, servings, capacity.totalKcal)
+  const dietCapacityKcal = getDietFilteredTotalKcal(capacity.items, diet) ?? capacity.totalKcal
+  const durationOptions = getPlanDurationOptions(groceryItems, servings, dietCapacityKcal)
   const autoDays = durationOptions.autoDays
   const availableDays = durationOptions.availableDays
   const selectedDurationAvailable = durationOptions.options.find(option => option.days === planDays)?.available
@@ -1600,7 +1601,7 @@ function Generate({
   const diets: DietKey[] = ["Balanced", "Keto", "Vegan", "High-Protein", "Mediterranean", "Vegetarian", "Paleo", "Low-Carb"]
 
   const handleServingsChange = (nextServings: number) => {
-    const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, capacity.totalKcal)
+    const nextDurationOptions = getPlanDurationOptions(groceryItems, nextServings, dietCapacityKcal)
     if (planDays !== 'auto'
       && !nextDurationOptions.options.find(option => option.days === planDays)?.available) {
       showToast('info', `${planDays}-day plans need more groceries or fewer servings.`)
@@ -1623,7 +1624,7 @@ function Generate({
             ref={resultRef}
             result={result}
             onDownload={onDownload}
-            onRegenerate={() => onGenerate(selectedDays)}
+            onRegenerate={() => onGenerate(selectedDays, durationOptions.estimatedMeals)}
             setAuthOpen={setAuthOpen}
             showToast={showToast}
             onUpgradeRequired={onUpgradeRequired}
@@ -1751,13 +1752,13 @@ function Generate({
           {aiUnavailable && (
             <div role="alert" style={{ padding: 16, background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 12, marginBottom: 14 }}>
               <p style={{ margin: "0 0 10px", color: C.txt, fontSize: 13 }}>Meal generation is temporarily unavailable.</p>
-              <button type="button" onClick={() => onGenerate(selectedDays)} style={{ border: 0, background: "transparent", color: C.accentDark, fontWeight: 800, cursor: "pointer", padding: 0 }}>Try again</button>
+              <button type="button" onClick={() => onGenerate(selectedDays, durationOptions.estimatedMeals)} style={{ border: 0, background: "transparent", color: C.accentDark, fontWeight: 800, cursor: "pointer", padding: 0 }}>Try again</button>
             </div>
           )}
           {!canGenerateMore && (
             <p style={{ color: C.muted, fontSize: 12, marginBottom: 12 }}>Your free generation has been used. Generate again to open upgrade options.</p>
           )}
-          <button type="button" disabled={!groceryItems.length} onClick={() => onGenerate(selectedDays)}
+          <button type="button" disabled={!groceryItems.length} onClick={() => onGenerate(selectedDays, durationOptions.estimatedMeals)}
             style={{
               background: groceryItems.length ? C.accent : "#D8C6ED", color: "white", padding: "12px 24px", borderRadius: 999,
               fontWeight: 800, fontSize: 14, border: "none", cursor: groceryItems.length ? "pointer" : "not-allowed",

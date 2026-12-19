@@ -5,6 +5,7 @@ import { extractGroceryItems, cleanGroceryList } from '../utils/grocery'
 import { TIMEOUTS, claudePlanConfig, PIPELINE_FRONTEND_MS } from '../../shared/timeouts.mjs'
 import { cleanMealTitle } from './mealTitle'
 import { SAMPLE_PLAN } from '../utils/samplePlan'
+import { countMeals } from './planCover'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -455,7 +456,7 @@ function filterItemsByDiet(items: string[], diet: DietType): string[] {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 export async function generateMealPlan(params: GenerateMealPlanParams): Promise<MealPlanResult> {
-  const { items, diet, sourceText, days, servings = 1, progressId, onStep } = params
+  const { items, diet, sourceText, days, servings = 1, estimatedMeals, progressId, onStep } = params
 
   console.log('[Generator] Starting generation — items:', items.length, 'diet:', diet, 'days:', days)
 
@@ -484,7 +485,18 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
         totalDays: 2,
         days: SAMPLE_PLAN.days.slice(0, 2),
       }
-      track(Events.PLAN_GENERATED_SUCCESS, { diet, duration: mockedPlan.totalDays, source: 'mock' })
+      const actualMeals = countMeals(mockedPlan)
+      const daysRequested = days ?? mockedPlan.totalDays
+      track(Events.PLAN_GENERATED_SUCCESS, {
+        diet,
+        duration: mockedPlan.totalDays,
+        source: 'mock',
+        estimated_meals: estimatedMeals ?? null,
+        actual_meals: actualMeals,
+        servings,
+        days_requested: daysRequested,
+        ended_early: actualMeals < daysRequested * 3,
+      })
       return mockedPlan
     }
   }
@@ -566,7 +578,17 @@ export async function generateMealPlan(params: GenerateMealPlanParams): Promise<
   console.log('[Generator] ✅ Done —', result.days.length, 'days generated')
 
   const duration = effectiveDays
-  track(Events.PLAN_GENERATED_SUCCESS, { diet, duration, source: fromPipeline ? 'pipeline' : 'fallback' })
+  const actualMeals = countMeals(result)
+  track(Events.PLAN_GENERATED_SUCCESS, {
+    diet,
+    duration,
+    source: fromPipeline ? 'pipeline' : 'fallback',
+    estimated_meals: estimatedMeals ?? null,
+    actual_meals: actualMeals,
+    servings,
+    days_requested: effectiveDays,
+    ended_early: actualMeals < effectiveDays * 3,
+  })
 
   return {
     sourceItems: items,

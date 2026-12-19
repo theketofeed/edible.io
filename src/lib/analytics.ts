@@ -34,6 +34,6 @@ export const Events = {
 
 type EventName = typeof Events[keyof typeof Events]
 
-export function track(event: EventName, properties?: Record<string, string | number | boolean>) {
+export function track(event: EventName, properties?: Record<string, string | number | boolean | null>) {
   posthog.capture(event, properties)
 }

@@ -76,6 +76,7 @@ for (const list of lists) {
   console.log(`\n${list.name}${result.ok ? '' : ' (estimate failed)'}`)
   console.table(result.items.map(item => ({
     name: item.name,
+    tag: item.tag,
     grams: item.grams,
     kcalPer100g: item.kcalPer100g,
     source: item.source,

@@ -6,6 +6,7 @@ const STEP_TIMEOUT_MS = 30000
 const GEMINI_ATTEMPT_TIMEOUT_MS = 10000
 const GEMINI_RETRY_STATUSES = new Set([429, 500, 503])
 const USDA_CONCURRENCY = 8
+const CAPACITY_TAGS = new Set(['meat', 'fish', 'dairy', 'egg', 'high_carb', 'other'])
 const NUTRIENT_IDS = {
   protein: 1003,
   fat: 1004,
@@ -294,8 +295,10 @@ function parseCapacityGeminiResponse(data, items) {
 
   const entries = new Map()
   for (const entry of parsed.items) {
-    if (!hasExactKeys(entry, ['i', 'usdaQuery', 'grams', 'kcalPer100g', 'role'])) {
-      failValidation('item must contain exactly i, usdaQuery, grams, kcalPer100g, and role')
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+      || !['i', 'usdaQuery', 'grams', 'kcalPer100g', 'role'].every((key) => Object.prototype.hasOwnProperty.call(entry, key))
+      || Object.keys(entry).some((key) => !['i', 'usdaQuery', 'grams', 'kcalPer100g', 'role', 'tag'].includes(key))) {
+      failValidation('item must contain i, usdaQuery, grams, kcalPer100g, and role, with optional tag')
     }
     if (!Number.isInteger(entry.i) || entry.i < 0 || entry.i >= items.length || entries.has(entry.i)) {
       failValidation('item indexes must be unique valid input indexes')
@@ -304,14 +307,14 @@ function parseCapacityGeminiResponse(data, items) {
       failValidation('usdaQuery must be a non-empty string of at most 120 characters')
     }
     if (!['main', 'side', 'pantry'].includes(entry.role)) failValidation('role must be main, side, or pantry')
-    entries.set(entry.i, entry)
+    entries.set(entry.i, { ...entry, tag: CAPACITY_TAGS.has(entry.tag) ? entry.tag : 'other' })
   }
   if (entries.size !== items.length) failValidation('item indexes are incomplete')
   return entries
 }
 
 async function parseCapacityItems(items, apiKey, signal) {
-  const prompt = `Estimate the edible amount in grams for each whole grocery-list item, and estimate its calories per 100 g. Return only JSON shaped exactly like {"items":[{"i":0,"usdaQuery":"chicken thigh","grams":450,"kcalPer100g":209,"role":"main"}]}. Include exactly one entry per input index, retaining its input index. usdaQuery must be a plain generic USDA FoodData Central search name. Use role "main" for foods that commonly form the bulk of a meal, "side" for secondary foods, and "pantry" only for oil, sugar, dry spices, sauces, condiments, stock cubes, or salt. Fresh garlic, onions, lemon, produce, meat, fish, eggs, dairy, grains, and other edible grocery foods are not pantry items. Convert package quantities, counts, cups, bunches, and culturally specific foods to a realistic edible grams estimate. If the quantity is missing, estimate a typical purchasable amount. Input: ${JSON.stringify(items.map((name, i) => ({ i, name })))}`
+  const prompt = `Estimate the edible amount in grams for each whole grocery-list item, estimate its calories per 100 g, and tag the food itself in any language. Return only JSON shaped exactly like {"items":[{"i":0,"usdaQuery":"chicken thigh","grams":450,"kcalPer100g":209,"role":"main","tag":"meat"}]}. Include exactly one entry per input index, retaining its input index. tag must be one of meat, fish, dairy, egg, high_carb, other. meat means poultry, beef, pork, lamb, goat, and processed meat. fish means fish and seafood. dairy means milk, cheese, yogurt, butter, and cream. egg means eggs. high_carb means rice, pasta, bread, flour, garri, yam, potato, cassava, sugar, cereal, and similar starch-heavy or sugar-heavy staples. other means everything else. Tag by the grocery food itself, not by its USDA search name. usdaQuery must be a plain generic USDA FoodData Central search name. Use role "main" for foods that commonly form the bulk of a meal, "side" for secondary foods, and "pantry" only for oil, sugar, dry spices, sauces, condiments, stock cubes, or salt. Fresh garlic, onions, lemon, produce, meat, fish, eggs, dairy, grains, and other edible grocery foods are not pantry items. Convert package quantities, counts, cups, bunches, and culturally specific foods to a realistic edible grams estimate. If the quantity is missing, estimate a typical purchasable amount. Input: ${JSON.stringify(items.map((name, i) => ({ i, name })))}`
 
   const request = async (model) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
@@ -520,7 +523,7 @@ export async function estimateGroceryCapacity(items, options = {}) {
         })
         await writeEstimateCache(query, kcalPer100g, signal)
       }
-      return { name, grams, kcalPer100g, source, role }
+      return { name, grams, kcalPer100g, source, role, tag: parsed.tag }
     })
     applyCapacityShareCap(output)
     const totalKcal = output.reduce((total, item) =>
