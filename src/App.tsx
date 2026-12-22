@@ -27,6 +27,7 @@ import PricingSection from './components/PricingSection'
 import { useAuth } from './context/AuthContext'
 import { usePlan } from './hooks/usePlan'
 import { generateMealPlan } from './lib/mealPlanGenerator'
+import { readPlanDraft, writePlanDraft } from './lib/planDraft'
 import { createCheckout } from './lib/checkout'
 import type { DietType, MealPlanResult } from './utils/types'
 import type { ProductType } from './lib/checkout'
@@ -251,8 +252,10 @@ function MainContent() {
 			showToast('error', 'No grocery items found.')
 			return
 		}
+		if (user && readPlanDraft(user.id) && !window.confirm('Replace your unsaved plan?')) return
 		setError(null)
 		setAiUnavailable(false)
+		if (location.pathname.startsWith('/dashboard')) setResult(null)
 		setLoadingStep(0)
 		const mockPlan = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('mockPlan') : null
 		const nextProgressId = mockPlan === '40' || mockPlan === 'fail' || mockPlan === '2'
@@ -288,6 +291,14 @@ function MainContent() {
 			await new Promise(resolve => setTimeout(resolve, 2500))
 
 			setResult(plan)
+			if (user) {
+				try {
+					writePlanDraft(user.id, plan, `Your ${plan.totalDays}-Day ${plan.diet} Meal Plan`)
+				} catch (draftError) {
+					console.error('Failed to store generated plan draft:', draftError)
+					showToast('error', 'Plan generated, but this browser could not save it as a draft.')
+				}
+			}
 
 			// PLAN_GENERATED_SUCCESS is fired inside mealPlanGenerator.ts with generation metadata.
 
@@ -324,7 +335,7 @@ function MainContent() {
 		} finally {
 			if (!keepLoadingForGame) setIsLoading(false)
 		}
-	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, durationOptions.estimatedMeals, checkGenerationLimit, incrementGenerationCount])
+	}, [diet, groceryItems, servings, showToast, sourceText, effectivePlanDays, durationOptions.estimatedMeals, checkGenerationLimit, incrementGenerationCount, user, location.pathname])
 
 	const handleGameOpenChange = useCallback((open: boolean) => {
 		gameOpenRef.current = open
@@ -657,7 +668,6 @@ function MainContent() {
 					result={result}
 					onGenerate={(days, estimatedMeals) => {
 						track(Events.GENERATE_PLAN_CLICKED, { retry: false, item_count: groceryItems.length, diet, source: 'dashboard' })
-						if (canGenerateMore) setResult(null)
 						void handleGenerate(days, estimatedMeals)
 					}}
 					onReset={resetDashboardGenerator}

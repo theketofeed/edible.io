@@ -86,12 +86,26 @@ export function normalizeSavedPlan(record: SavedPlanRecord): { title: string; re
 	}
 }
 
-export function isSavedPlanCurrent(activatedAt: string, dayCount: number, now = new Date()): boolean {
-	const start = new Date(activatedAt)
-	if (!Number.isFinite(start.getTime()) || dayCount <= 0) return false
+export interface PlanActivity {
+	activatedAt: string
+	days: readonly unknown[]
+}
+
+export function getPlanDayIndex(plan: PlanActivity, now = new Date()): number {
+	const start = new Date(plan.activatedAt)
+	if (!Number.isFinite(start.getTime())) return Number.NaN
 	start.setHours(0, 0, 0, 0)
 	const today = new Date(now)
 	today.setHours(0, 0, 0, 0)
-	const dayIndex = Math.floor((today.getTime() - start.getTime()) / 86400000)
-	return dayIndex >= 0 && dayIndex < dayCount
+	return Math.floor((today.getTime() - start.getTime()) / 86400000)
+}
+
+export function isPlanActive(plan: PlanActivity, today = new Date()): boolean {
+	const dayIndex = getPlanDayIndex(plan, today)
+	return dayIndex >= 0 && dayIndex < plan.days.length
+}
+
+export function getPlanDaysRemaining(plan: PlanActivity, today = new Date()): number {
+	if (!isPlanActive(plan, today)) return 0
+	return plan.days.length - getPlanDayIndex(plan, today)
 }

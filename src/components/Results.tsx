@@ -5,10 +5,10 @@ import { Download, RefreshCw, X, Bookmark, Check, Save } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate, useLocation } from 'react-router-dom'
 import type { MealPlanResult, Meal } from '../utils/types'
-import { fetchMealImages, sessionCache, titleToKey } from '../lib/mealImages'
 import { useAuth } from '../context/AuthContext'
 import { usePlan } from '../hooks/usePlan'
-import { saveMealPlan } from '../lib/db'
+import { saveGeneratedMealPlan } from '../lib/planPersistence'
+import { clearPlanDraft } from '../lib/planDraft'
 import logo from '../assets/favicon.png'
 import BulkDownloadButton from './BulkDownloadButton'
 import { DayCard } from './PlanDays'
@@ -99,27 +99,8 @@ const Results = memo(forwardRef<HTMLDivElement, Props>(function Results({ result
 
 		setIsSaving(true)
 		try {
-			// Pre-fetch images for every meal so URLs are stored in plan_data
-			const mealTitles: string[] = []
-			for (const day of result.days) {
-				if (day.Breakfast?.title) mealTitles.push(day.Breakfast.title)
-				if (day.Lunch?.title) mealTitles.push(day.Lunch.title)
-				if (day.Dinner?.title) mealTitles.push(day.Dinner.title)
-			}
-			await fetchMealImages(mealTitles)
-
-			// Attach imageUrl to each meal before persisting
-			const enriched = {
-				...result,
-				days: result.days.map(day => ({
-					...day,
-					Breakfast: day.Breakfast ? { ...day.Breakfast, imageUrl: sessionCache.get(titleToKey(day.Breakfast.title)) || undefined } : day.Breakfast,
-					Lunch: day.Lunch ? { ...day.Lunch, imageUrl: sessionCache.get(titleToKey(day.Lunch.title)) || undefined } : day.Lunch,
-					Dinner: day.Dinner ? { ...day.Dinner, imageUrl: sessionCache.get(titleToKey(day.Dinner.title)) || undefined } : day.Dinner,
-				}))
-			}
-
-			await saveMealPlan(enriched, savePlanTitle.trim())
+			await saveGeneratedMealPlan(result, savePlanTitle.trim())
+			clearPlanDraft(user.id)
 			showToast('success', 'Meal plan saved successfully!')
 			track(Events.PLAN_SAVED, { diet: result.diet, days: result.totalDays })
 			setShowSaveModal(false)

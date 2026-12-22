@@ -19,7 +19,10 @@ import PricingModal from '../components/PricingModal'
 import { usePlan } from '../hooks/usePlan'
 import { track, Events } from '../lib/analytics'
 import { countMeals, pickPlanPhotos, resizeForCard } from "../lib/planCover"
-import { isSavedPlanCurrent } from "../lib/savedPlan"
+import { getPlanDayIndex, getPlanDaysRemaining, isPlanActive } from "../lib/savedPlan"
+import { clearPlanDraft, getPlanDraftKey, PLAN_DRAFT_CHANGE_EVENT, PLAN_DRAFT_MAX_AGE_MS, readPlanDraft } from "../lib/planDraft"
+import type { PlanDraft } from "../lib/planDraft"
+import { saveGeneratedMealPlan } from "../lib/planPersistence"
 import { cleanMealTitle } from "../lib/mealTitle"
 import SavedPlanPage from "./SavedPlanPage"
 import UploadArea from "../components/UploadArea"
@@ -74,12 +77,37 @@ const DIET: Record<DietKey, { icon: React.ElementType; col: string; bg: string }
 type MealSlot = { name: string; cal: number; imageUrl?: string; rawMeal?: Meal }
 type PlanDay = { day: string; B: MealSlot; L: MealSlot; D: MealSlot }
 type Plan = { id: string; title: string; diet: DietKey; date: string; createdAt?: string; activatedAt: string; days: PlanDay[]; planData: unknown }
+type StoredMealPlan = { id: string; title: string; plan_data?: any; activated_at?: string | null; created_at?: string | null }
 
 type Recipe = { id: string; title: string; type: string; time: number; cal: number; rawMeal?: Meal }
 
-function PlanPhotoMosaic({ planData }: { planData: unknown }) {
+function transformMealPlan(mp: StoredMealPlan): Plan {
+  const rawDays: any[] = mp.plan_data?.days || []
+  const days: PlanDay[] = rawDays.map((d: any) => ({
+    day: d.day || 'Day',
+    B: { name: d.Breakfast?.title || d.B?.name || 'N/A', cal: d.Breakfast?.nutrition?.calories || d.B?.cal || 0, imageUrl: d.Breakfast?.imageUrl || d.B?.imageUrl, rawMeal: d.Breakfast || d.B?.rawMeal },
+    L: { name: d.Lunch?.title || d.L?.name || 'N/A', cal: d.Lunch?.nutrition?.calories || d.L?.cal || 0, imageUrl: d.Lunch?.imageUrl || d.L?.imageUrl, rawMeal: d.Lunch || d.L?.rawMeal },
+    D: { name: d.Dinner?.title || d.D?.name || 'N/A', cal: d.Dinner?.nutrition?.calories || d.D?.cal || 0, imageUrl: d.Dinner?.imageUrl || d.D?.imageUrl, rawMeal: d.Dinner || d.D?.rawMeal },
+  }))
+  return {
+    id: mp.id,
+    title: mp.title,
+    diet: (mp.plan_data?.diet || 'Balanced') as DietKey,
+    date: mp.created_at || new Date().toISOString(),
+    createdAt: mp.created_at || undefined,
+    activatedAt: mp.activated_at || mp.created_at || new Date().toISOString(),
+    days,
+    planData: mp.plan_data,
+  }
+}
+
+function PlanPhotoMosaic({ planData, fallbackPhotos = [] }: { planData: unknown; fallbackPhotos?: string[] }) {
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set())
-  const photos = pickPlanPhotos(planData).filter(photo => !failedPhotos.has(photo))
+  const planPhotos = pickPlanPhotos(planData)
+  const availablePhotos = [...planPhotos, ...fallbackPhotos].filter(photo => !failedPhotos.has(photo)).slice(0, 4)
+  const photos = fallbackPhotos.length > 0 && availablePhotos.length > 0
+    ? [...availablePhotos, ...Array.from({ length: 4 - availablePhotos.length }, () => availablePhotos[0])]
+    : availablePhotos
   const handleImageError = (photo: string) => {
     setFailedPhotos(previous => {
       if (previous.has(photo)) return previous
@@ -116,6 +144,12 @@ function PlanPhotoMosaic({ planData }: { planData: unknown }) {
     </div>
   )
 }
+const DRAFT_PHOTO_FALLBACKS = [
+  "https://images.unsplash.com/photo-1533089860892-a7c6f0a88666?w=200&h=200&fit=crop",
+  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&h=200&fit=crop",
+  "https://images.unsplash.com/photo-1546093610-5f52e8aa3efc?w=200&h=200&fit=crop",
+  "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=200&h=200&fit=crop",
+]
 type CustomMeal = { id: string; name: string; type: string; cal: number; time: number; rawMeal?: Meal }
 
 // Helper: extract unique recipes from user's saved plans
@@ -260,12 +294,7 @@ const getToday = (startDate?: Date) => {
 }
 
 function isPlanExpired(plan: Plan): boolean {
-  const start = new Date(plan.activatedAt)
-  start.setHours(0, 0, 0, 0)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const dayIdx = Math.floor((today.getTime() - start.getTime()) / 86400000)
-  return dayIdx >= plan.days.length
+  return getPlanDayIndex(plan) >= plan.days.length
 }
 
 const MBG: Record<string, string> = {
@@ -544,9 +573,9 @@ function NotificationBell({ plans, onNav, onUpgrade, selectedPlanId }: {
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 type NavId = "overview" | "planner" | "plans" | "recipes" | "generate" | "profile" | "logout"
-interface SidebarProps { active: string; onNav: (id: NavId) => void; userData: UserData }
+interface SidebarProps { active: string; onNav: (id: NavId) => void; userData: UserData; hasDraft: boolean }
 
-function Sidebar({ active, onNav, userData }: SidebarProps) {
+function Sidebar({ active, onNav, userData, hasDraft }: SidebarProps) {
   const main = [
     { id: "overview" as NavId, icon: LayoutDashboard, label: "Overview" },
     { id: "planner" as NavId, icon: Calendar, label: "Meal Planner" },
@@ -582,6 +611,11 @@ function Sidebar({ active, onNav, userData }: SidebarProps) {
           <item.icon size={13} />
         </span>
         {item.label}
+        {item.id === "overview" && hasDraft && (
+          <span aria-label="Unsaved plan draft" title="Unsaved plan draft" style={{
+            width: 6, height: 6, borderRadius: "50%", background: C.accentDark, flexShrink: 0
+          }} />
+        )}
         {on && <div style={{ marginLeft: "auto", width: 5, height: 5, borderRadius: "50%", background: C.accentDark }} />}
       </button>
     )
@@ -650,22 +684,24 @@ function Sidebar({ active, onNav, userData }: SidebarProps) {
 interface OverviewProps {
   plans: Plan[]
   savedPlans: Plan[]
+  savedRecipesCount: number
   isLoadingPlans: boolean
   onNav: (id: NavId) => void
   onOpenPlan: (id: string) => void
   userData: UserData
+  draft: PlanDraft | null
+  isSavingDraft: boolean
+  onUseDraft: () => void
+  onDismissDraft: () => void
 }
 
-function Overview({ plans, savedPlans, isLoadingPlans, onNav, onOpenPlan, userData, selectedPlanId }: OverviewProps & { selectedPlanId: string | null }) {
-  const totalDays = plans.reduce((a, p) => a + p.days.length, 0)
-  const totalMeals = plans.reduce((total, plan) => total + plan.days.reduce((dayTotal, day) => (
-    dayTotal + [day.B, day.L, day.D].filter((meal) => meal.name !== 'N/A').length
-  ), 0), 0)
+function Overview({ plans, savedPlans, savedRecipesCount, isLoadingPlans, onNav, onOpenPlan, userData, draft, isSavingDraft, onUseDraft, onDismissDraft, selectedPlanId }: OverviewProps & { selectedPlanId: string | null }) {
+  const activeDaysLeft = savedPlans.reduce((total, plan) => total + getPlanDaysRemaining(plan), 0)
   const selectedPlan = plans.find(p => p.id === selectedPlanId) || plans[0] || null
   const planStartDate = selectedPlan?.activatedAt ? new Date(selectedPlan.activatedAt) : new Date()
   const todayIdx = getToday(planStartDate)
   const planner = buildPlannerFromPlans(plans, selectedPlanId)
-  const todayMeals = planner[todayIdx] || []
+  const todayMeals = selectedPlan && isPlanActive(selectedPlan) ? planner[todayIdx] || [] : []
   const consumed = todayMeals.reduce((a, m) => a + m.cal, 0)
   const target = 1800
   const macros = calcMacros(todayMeals)
@@ -720,9 +756,9 @@ function Overview({ plans, savedPlans, isLoadingPlans, onNav, onOpenPlan, userDa
           </h1>
           <div className="dash-stats-grid">
             {[
-              { label: "Saved Plans", value: plans.length, Icon: ClipboardList },
-              { label: "Days Planned", value: totalDays, Icon: CalendarDays },
-              { label: "Meals Saved", value: totalMeals, Icon: UtensilsCrossed },
+              { label: "Saved Plans", value: savedPlans.length, Icon: ClipboardList },
+              { label: "Active days left", value: activeDaysLeft, Icon: CalendarDays },
+              { label: "Saved Recipes", value: savedRecipesCount, Icon: UtensilsCrossed },
             ].map((s, i) => (
               <div key={i} className="dash-stat-card" style={{
                 background: "#F9F8F6",
@@ -741,6 +777,37 @@ function Overview({ plans, savedPlans, isLoadingPlans, onNav, onOpenPlan, userDa
           </div>
         </div>
       </div>
+      {draft && (
+        <div className="dash-draft-card" style={{
+          display: "flex", alignItems: "center", gap: 12, flexWrap: "nowrap",
+          background: C.white, border: `1px dashed ${C.accent}`, borderRadius: 18,
+          padding: 14, marginTop: 16, boxShadow: "0 4px 20px rgba(0,0,0,0.03)"
+        }}>
+          <div className="dash-draft-photo" style={{ width: 96, height: 96, flexShrink: 0, borderRadius: 14, overflow: "hidden", background: "linear-gradient(135deg, #F5EDFF, #FDF7F0)" }}>
+            <PlanPhotoMosaic planData={draft.result} fallbackPhotos={DRAFT_PHOTO_FALLBACKS} />
+          </div>
+          <div className="dash-draft-content" style={{ display: "flex", flex: "1 1 0%", minWidth: 0, flexDirection: "column", justifyContent: "center", gap: 6 }}>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 800, color: C.txt, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{draft.title}</p>
+            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.35 }}>
+              <span style={{ color: C.purple, fontWeight: 700 }}>New, not saved yet</span>
+              <span style={{ color: C.muted }}> · {draft.result.days.length} days, {countMeals(draft.result)} meals</span>
+            </p>
+            <div className="dash-draft-actions" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
+              <button onClick={onUseDraft} disabled={isSavingDraft} style={{
+                flex: "0 0 auto", minHeight: 36, border: 0, borderRadius: 10, padding: "8px 12px",
+                background: C.accent, color: C.txt, fontSize: 12, fontWeight: 800,
+                whiteSpace: "nowrap",
+                cursor: isSavingDraft ? "wait" : "pointer", opacity: isSavingDraft ? 0.65 : 1
+              }}>{isSavingDraft ? "Saving..." : "Use this plan"}</button>
+              <button onClick={onDismissDraft} disabled={isSavingDraft} style={{
+                flex: "0 0 auto", minHeight: 36, border: `1px solid ${C.cardBdr}`, borderRadius: 10,
+                padding: "8px 12px", background: C.white, color: C.muted,
+                fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", cursor: isSavingDraft ? "wait" : "pointer"
+              }}>Dismiss</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="dash-two-col" style={{ marginTop: 24 }}>
         <div style={{ background: C.white, borderRadius: 20, padding: "20px", boxShadow: "0 4px 20px rgba(0,0,0,0.03)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -822,7 +889,7 @@ function Overview({ plans, savedPlans, isLoadingPlans, onNav, onOpenPlan, userDa
           <div className="dash-two-col">
             {recentSavedPlans.map(plan => {
               const dm = DIET[plan.diet] || DIET.Balanced
-              const isActive = plan.id === selectedPlanId
+              const isActive = plan.id === selectedPlanId && isPlanActive(plan)
               const savedDate = new Date(plan.createdAt || plan.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })
               return (
                 <div key={plan.id} role="link" aria-label={`Open plan: ${plan.title}`} tabIndex={0}
@@ -1141,7 +1208,7 @@ function SavedPlans({ plans, activePlanId, onActivatePlan, onDeletePlan, onNav, 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(270px,1fr))", gap: 14, alignItems: "stretch" }}>
         {visible.map(plan => {
           const dm = DIET[plan.diet] || DIET.Balanced
-          const isActive = plan.id === activePlanId && isSavedPlanCurrent(plan.activatedAt, plan.days.length)
+          const isActive = plan.id === activePlanId && isPlanActive(plan)
           return (
             <div key={plan.id} role="link" aria-label={`Open plan: ${plan.title}`} tabIndex={0}
               onClick={e => {
@@ -1894,6 +1961,8 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
   const [isLoadingUser, setIsLoadingUser] = useState(true)
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(() => searchParams.get("plan"))
   const [savedRecipes, setSavedRecipes] = useState<SavedRecipe[]>([])
+  const [draft, setDraft] = useState<PlanDraft | null>(null)
+  const [isSavingDraft, setIsSavingDraft] = useState(false)
   const [isLoadingSaved, setIsLoadingSaved] = useState(true)
   const [pricingOpen, setPricingOpen] = useState(false)
   const [pricingTrigger, setPricingTrigger] = useState('')
@@ -1902,7 +1971,60 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
   const bellRef = useRef<HTMLDivElement>(null)
   const plannerNavRef = useRef<HTMLButtonElement>(null)
 
-  const activePlans = plans.filter(p => !isPlanExpired(p))
+  const activePlans = plans.filter(plan => isPlanActive(plan))
+
+  useEffect(() => {
+    if (!user) {
+      setDraft(null)
+      return
+    }
+
+    const refreshDraft = () => setDraft(readPlanDraft(user.id))
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === getPlanDraftKey(user.id)) refreshDraft()
+    }
+    refreshDraft()
+    window.addEventListener(PLAN_DRAFT_CHANGE_EVENT, refreshDraft)
+    window.addEventListener("storage", handleStorage)
+    return () => {
+      window.removeEventListener(PLAN_DRAFT_CHANGE_EVENT, refreshDraft)
+      window.removeEventListener("storage", handleStorage)
+    }
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!user || !draft) return
+    const expiresAt = Date.parse(draft.createdAt) + PLAN_DRAFT_MAX_AGE_MS
+    const timer = window.setTimeout(() => setDraft(readPlanDraft(user.id)), Math.max(0, expiresAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [user?.id, draft?.createdAt])
+
+  const handleUseDraft = async () => {
+    if (!user || !draft || isSavingDraft) return
+    setIsSavingDraft(true)
+    try {
+      const saved = await saveGeneratedMealPlan(draft.result, draft.title)
+      const savedPlan = transformMealPlan(saved)
+      const nextPlans = [savedPlan, ...plans.filter(plan => plan.id !== savedPlan.id)]
+      dashboardCache[user.id] = { ...dashboardCache[user.id], plans: nextPlans }
+      setPlans(nextPlans)
+      setSelectedPlanId(savedPlan.id)
+      clearPlanDraft(user.id)
+      setDraft(null)
+      generateProps.showToast("success", "Meal plan saved and activated.")
+    } catch (error) {
+      console.error("Failed to save plan draft:", error)
+      generateProps.showToast("error", "Failed to save meal plan. Please try again.")
+    } finally {
+      setIsSavingDraft(false)
+    }
+  }
+
+  const handleDismissDraft = () => {
+    if (!user || !draft || !window.confirm("Dismiss this unsaved plan?")) return
+    clearPlanDraft(user.id)
+    setDraft(null)
+  }
 
   const handleDeletePlan = (id: string) => {
     setPlans(prev => prev.filter(p => p.id !== id))
@@ -1987,28 +2109,7 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
       try {
         const mealPlans = await getUserMealPlans()
 
-        // Transform Supabase meal plans to dashboard format
-        // Supabase stores days as { day, Breakfast: Meal, Lunch: Meal, Dinner: Meal }
-        // Dashboard expects     { day, B: MealSlot, L: MealSlot, D: MealSlot }
-        const transformedPlans: Plan[] = mealPlans.map(mp => {
-          const rawDays: any[] = mp.plan_data?.days || []
-          const days: PlanDay[] = rawDays.map((d: any) => ({
-            day: d.day || 'Day',
-            B: { name: d.Breakfast?.title || d.B?.name || 'N/A', cal: d.Breakfast?.nutrition?.calories || d.B?.cal || 0, imageUrl: d.Breakfast?.imageUrl || d.B?.imageUrl, rawMeal: d.Breakfast || d.B?.rawMeal },
-            L: { name: d.Lunch?.title || d.L?.name || 'N/A', cal: d.Lunch?.nutrition?.calories || d.L?.cal || 0, imageUrl: d.Lunch?.imageUrl || d.L?.imageUrl, rawMeal: d.Lunch || d.L?.rawMeal },
-            D: { name: d.Dinner?.title || d.D?.name || 'N/A', cal: d.Dinner?.nutrition?.calories || d.D?.cal || 0, imageUrl: d.Dinner?.imageUrl || d.D?.imageUrl, rawMeal: d.Dinner || d.D?.rawMeal },
-          }))
-          return {
-            id: mp.id,
-            title: mp.title,
-            diet: (mp.plan_data?.diet || 'Balanced') as DietKey,
-            date: mp.created_at || new Date().toISOString(),
-            createdAt: mp.created_at || undefined,
-            activatedAt: mp.activated_at || mp.created_at || new Date().toISOString(),
-            days,
-            planData: mp.plan_data,
-          }
-        })
+        const transformedPlans = mealPlans.map(transformMealPlan)
 
         dashboardCache[user.id] = { ...dashboardCache[user.id], plans: transformedPlans }
         setPlans(transformedPlans)
@@ -2230,6 +2331,9 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
         .dash-planner-grid { display: grid; grid-template-columns: 1fr 250px; gap: 14px; }
         .dash-generate-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
         .dashboard-generate-loading-panel { height: 390px; }
+        .dash-draft-card { min-width: 0; }
+        .dash-draft-content { min-width: 0; }
+        .dash-draft-actions { width: max-content; }
         @media (max-width: 768px) {
           .desktop-sidebar { display: none !important; }
           .mobile-bottom-nav { 
@@ -2314,6 +2418,13 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
           .dash-section-title { font-size: 18px !important; }
           .dash-card-title { font-size: 13px !important; }
           .dash-card-subtitle { font-size: 11px !important; }
+          .dash-draft-card { gap: 10px !important; padding: 12px !important; }
+          .dash-draft-photo { width: 72px !important; height: 72px !important; border-radius: 12px !important; }
+          .dash-draft-content { gap: 5px !important; }
+          .dash-draft-content > p:first-child { font-size: 13px !important; }
+          .dash-draft-content > p:nth-child(2) { font-size: 11px !important; }
+          .dash-draft-actions { gap: 6px !important; }
+          .dash-draft-actions button { min-height: 36px !important; padding: 8px 9px !important; font-size: 11px !important; }
           .dash-day-btn {
             border-radius: 10px !important;
             padding: 8px 2px !important;
@@ -2343,7 +2454,7 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
         display: "flex", height: "100vh", overflow: "hidden",
         fontFamily: "'Plus Jakarta Sans',sans-serif", background: C.bg
       }}>
-        <Sidebar active={view} onNav={go} userData={userData} />
+        <Sidebar active={view} onNav={go} userData={userData} hasDraft={Boolean(draft)} />
         <div className="dashboard-col" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <header className="dash-header" style={{
             position: "relative", zIndex: 50,
@@ -2445,7 +2556,7 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
                 <SavedPlanPage
                   plan={openedPlan}
                   isLoading={isLoadingPlans}
-                  isActive={Boolean(openedPlan && openedPlan.id === selectedPlanId && isSavedPlanCurrent(openedPlan.activatedAt, openedPlan.days.length))}
+                  isActive={Boolean(openedPlan && openedPlan.id === selectedPlanId && isPlanActive(openedPlan))}
                   onBack={returnToSavedPlans}
                   onActivate={handleActivatePlan}
                   onViewPlanner={() => go("planner")}
@@ -2459,10 +2570,15 @@ export default function EdibleDashboard(generateProps: GenerateProps) {
                     <Overview 
                       plans={activePlans} 
                       savedPlans={plans}
+                      savedRecipesCount={savedRecipes.length}
                       isLoadingPlans={isLoadingPlans}
                       onNav={go} 
                       onOpenPlan={openSavedPlan}
                       userData={userData} 
+                      draft={draft}
+                      isSavingDraft={isSavingDraft}
+                      onUseDraft={() => { void handleUseDraft() }}
+                      onDismissDraft={handleDismissDraft}
                       selectedPlanId={selectedPlanId} 
                     />
                   )}
