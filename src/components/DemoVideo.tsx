@@ -1,11 +1,54 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Play } from 'lucide-react'
 
-const VIDEO_ID = 'LVVDWEBtkac'
-const POSTER_URL = '/demo-video-poster.png'
+const VIDEO_URL = '/edible-demo.mp4'
+const POSTER_URL = '/edible-demo-poster.jpg'
 
 export default function DemoVideo() {
+	const videoRef = useRef<HTMLVideoElement>(null)
+	const manuallyPausedRef = useRef(false)
 	const [isPlaying, setIsPlaying] = useState(false)
+	const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean | null>(null)
+
+	useEffect(() => {
+		const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+		const updatePreference = () => setPrefersReducedMotion(mediaQuery.matches)
+		updatePreference()
+		mediaQuery.addEventListener('change', updatePreference)
+		return () => mediaQuery.removeEventListener('change', updatePreference)
+	}, [])
+
+	useEffect(() => {
+		const video = videoRef.current
+		if (!video || prefersReducedMotion === null) return
+
+		const observer = new IntersectionObserver(([entry]) => {
+			const isVisible = entry.isIntersecting && entry.intersectionRatio >= 0.4
+			if (isVisible && !prefersReducedMotion && !manuallyPausedRef.current) {
+				void video.play().catch(() => {})
+			} else if (!isVisible) {
+				manuallyPausedRef.current = false
+				video.pause()
+				setIsPlaying(false)
+			}
+		}, { threshold: 0.4 })
+
+		observer.observe(video)
+		return () => observer.disconnect()
+	}, [prefersReducedMotion])
+
+	const togglePlayback = () => {
+		const video = videoRef.current
+		if (!video) return
+
+		if (video.paused) {
+			manuallyPausedRef.current = false
+			void video.play().catch(() => {})
+		} else {
+			manuallyPausedRef.current = true
+			video.pause()
+		}
+	}
 
 	return (
 		<section aria-labelledby="demo-video-heading" className="py-12 md:py-20 bg-white">
@@ -18,34 +61,50 @@ export default function DemoVideo() {
 					Watch a real grocery list turn into a full week of meals in seconds.
 				</p>
 
-				<div className="w-full max-w-[380px] mx-auto aspect-[9/16] rounded-2xl overflow-hidden border border-gray-200 shadow-lg bg-gray-100">
-					{isPlaying ? (
-						<iframe
-							className="w-full h-full"
-							src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}?autoplay=1&rel=0`}
-							title="Edible app demo: turning a grocery list into a meal plan"
-							allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-							allowFullScreen
-						/>
-					) : (
-						<button
-							type="button"
-							onClick={() => setIsPlaying(true)}
-							aria-label="Play demo video"
-							className="group relative block w-full h-full cursor-pointer"
-						>
-							<img
-								src={POSTER_URL}
-								alt="Edible app showing a generated meal, Bacon and Spinach Pasta Bake"
-								className="absolute inset-0 w-full h-full bg-[#f8f5ff] object-contain"
-							/>
-							<span className="absolute inset-0 bg-black/10 transition-colors group-hover:bg-black/20" />
-							<span className="absolute inset-0 flex items-center justify-center">
-								<span className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-purple-600 shadow-lg transition-transform group-hover:scale-105">
-									<Play className="w-7 h-7 fill-current ml-1" aria-hidden="true" />
-								</span>
+				<div
+					role="button"
+					tabIndex={0}
+					aria-label={isPlaying ? 'Pause demo video' : 'Play demo video'}
+					aria-pressed={isPlaying}
+					onClick={togglePlayback}
+					onKeyDown={(event) => {
+						if (event.key === 'Enter' || event.key === ' ') {
+							event.preventDefault()
+							togglePlayback()
+						}
+					}}
+					className="relative mx-auto w-[78vw] max-w-[300px] md:w-full md:max-w-[320px] aspect-[720/1477] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 focus-visible:outline-offset-4"
+				>
+					<video
+						ref={videoRef}
+						className="block h-full w-full object-fill"
+						src={VIDEO_URL}
+						poster={POSTER_URL}
+						width={720}
+						height={1477}
+						style={{
+							WebkitMaskImage: 'url(/phone-mask.png)',
+							maskImage: 'url(/phone-mask.png)',
+							WebkitMaskSize: '100% 100%',
+							maskSize: '100% 100%',
+							WebkitMaskRepeat: 'no-repeat',
+							maskRepeat: 'no-repeat',
+							WebkitMaskPosition: 'center',
+							maskPosition: 'center',
+						}}
+						muted
+						loop
+						playsInline
+						preload="metadata"
+						onPlay={() => setIsPlaying(true)}
+						onPause={() => setIsPlaying(false)}
+					/>
+					{!isPlaying && (
+						<span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+							<span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-purple-600">
+								<Play className="h-5 w-5 fill-current ml-0.5" />
 							</span>
-						</button>
+						</span>
 					)}
 				</div>
 			</div>
